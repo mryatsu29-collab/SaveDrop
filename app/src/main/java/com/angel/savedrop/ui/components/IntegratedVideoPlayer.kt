@@ -247,7 +247,7 @@ private fun ActiveVideoPlayer(
 
     val player = remember(video.id, video.videoUrl) {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.4")
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5")
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(45_000)
             .setAllowCrossProtocolRedirects(false)

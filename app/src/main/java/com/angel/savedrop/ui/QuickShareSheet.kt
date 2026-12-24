@@ -130,7 +130,7 @@ fun QuickShareSheet(
     BackHandler(onBack = ::dismissSmoothly)
 
     val queueDownload = {
-        if (viewModel.download(MediaType.VIDEO)) downloadQueued = true
+        if (viewModel.download(MediaType.VIDEO, fromQuickShare = true)) downloadQueued = true
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(

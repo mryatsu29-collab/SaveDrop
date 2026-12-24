@@ -34,6 +34,7 @@ object DownloadWorkContract {
     const val KEY_MIME_TYPE = "mime_type"
     const val KEY_ERROR = "error"
     const val KEY_DOWNLOAD_KEY = "download_key"
+    const val KEY_QUICK_SHARE_ORIGIN = "quick_share_origin"
 
     const val UNKNOWN_PROGRESS = -1
 
@@ -72,6 +73,7 @@ class MediaDownloadWorker(
         val remoteUrl = inputData.getString(DownloadWorkContract.KEY_REMOTE_URL).orEmpty()
         val sourceUrl = inputData.getString(DownloadWorkContract.KEY_SOURCE_URL).orEmpty()
         val baseName = inputData.getString(DownloadWorkContract.KEY_BASE_NAME).orEmpty()
+        val fromQuickShare = inputData.getBoolean(DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN, false)
         val mediaType = runCatching {
             MediaType.valueOf(inputData.getString(DownloadWorkContract.KEY_MEDIA_TYPE).orEmpty())
         }.getOrNull()
@@ -82,9 +84,9 @@ class MediaDownloadWorker(
             )
         }
 
-        createNotificationChannel()
+        createNotificationChannels()
         setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to DownloadWorkContract.UNKNOWN_PROGRESS))
-        setForeground(createForegroundInfo(mediaType, null))
+        setForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
 
         return try {
             val downloader = NativeDownloader(applicationContext)
@@ -101,7 +103,7 @@ class MediaDownloadWorker(
                                 (progress ?: DownloadWorkContract.UNKNOWN_PROGRESS),
                         ),
                     )
-                    setForeground(createForegroundInfo(mediaType, progress))
+                    setForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
                 }
             }
 
@@ -161,30 +163,74 @@ class MediaDownloadWorker(
             )
     }
 
-    private fun createForegroundInfo(mediaType: MediaType, progress: Int?): ForegroundInfo {
-        val label = if (mediaType == MediaType.VIDEO) "video" else "audio"
+    private fun createForegroundInfo(
+        mediaType: MediaType,
+        progress: Int?,
+        fromQuickShare: Boolean,
+        sourceUrl: String,
+    ): ForegroundInfo {
+        val mediaLabel = mediaLabel(mediaType, sourceUrl)
         val cancelIntent = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
-        val notification = NotificationCompat.Builder(applicationContext, DOWNLOAD_CHANNEL_ID)
+        val channelId = if (fromQuickShare) QUICK_SHARE_CHANNEL_ID else DOWNLOAD_CHANNEL_ID
+        val priority = if (fromQuickShare) {
+            NotificationCompat.PRIORITY_DEFAULT
+        } else {
+            NotificationCompat.PRIORITY_LOW
+        }
+
+        val builder = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(R.drawable.ic_notification_download)
-            .setContentTitle("Descargando $label")
+            .setColor(BRAND_BLUE)
+            .setContentTitle("Descargando $mediaLabel")
             .setContentText(
-                progress?.let { "$it% · Puedes cerrar SaveDrop" }
-                    ?: "Preparando descarga · Puedes cerrar SaveDrop",
+                progress?.let { "$it% · Descarga en segundo plano" }
+                    ?: "Preparando descarga en segundo plano",
             )
             .setContentIntent(openAppPendingIntent())
             .setOnlyAlertOnce(true)
             .setOngoing(true)
+            .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(priority)
             .setProgress(100, progress ?: 0, progress == null)
             .addAction(0, "Cancelar", cancelIntent)
-            .build()
+
+        if (fromQuickShare) {
+            // Android 16 puede promover esta actividad iniciada por el usuario como Live Update.
+            // En Xiaomi HyperOS 3, los metadatos adicionales se adjuntan después de construirla.
+            builder
+                .setRequestPromotedOngoing(true)
+                .setShortCriticalText(progress?.let { "$it%" } ?: "…")
+        }
+
+        val notification = builder.build().also { builtNotification ->
+            if (fromQuickShare) {
+                HyperIslandSupport.attachProgress(
+                    context = applicationContext,
+                    notification = builtNotification,
+                    progress = progress,
+                    mediaLabel = mediaLabel,
+                )
+            }
+        }
 
         return ForegroundInfo(
             foregroundNotificationId(),
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
+    }
+
+    private fun mediaLabel(mediaType: MediaType, sourceUrl: String): String {
+        val kind = if (mediaType == MediaType.VIDEO) "video" else "audio"
+        val platform = when {
+            sourceUrl.contains("tiktok.com", ignoreCase = true) -> " de TikTok"
+            sourceUrl.contains("x.com", ignoreCase = true) ||
+                sourceUrl.contains("twitter.com", ignoreCase = true) ||
+                sourceUrl.contains("t.co", ignoreCase = true) -> " de X"
+            else -> ""
+        }
+        return kind + platform
     }
 
     private fun showFinishedNotification(title: String, message: String, success: Boolean) {
@@ -219,17 +265,30 @@ class MediaDownloadWorker(
         )
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannels() {
         val manager = applicationContext.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
+
+        val regularChannel = NotificationChannel(
             DOWNLOAD_CHANNEL_ID,
             "Descargas",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Progreso y resultado de las descargas de SaveDrop"
+            description = "Progreso y resultado de las descargas iniciadas dentro de SaveDrop"
             setShowBadge(false)
         }
-        manager.createNotificationChannel(channel)
+
+        val quickShareChannel = NotificationChannel(
+            QUICK_SHARE_CHANNEL_ID,
+            "Descargas rápidas",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Progreso de descargas iniciadas desde Compartir en TikTok o X"
+            enableVibration(false)
+            setSound(null, null)
+            setShowBadge(false)
+        }
+
+        manager.createNotificationChannels(listOf(regularChannel, quickShareChannel))
     }
 
     private fun foregroundNotificationId(): Int {
@@ -242,6 +301,8 @@ class MediaDownloadWorker(
 
     private companion object {
         const val DOWNLOAD_CHANNEL_ID = "savedrop_downloads"
+        const val BRAND_BLUE = 0xFF1683FF.toInt()
+        const val QUICK_SHARE_CHANNEL_ID = "savedrop_quick_downloads"
         const val FOREGROUND_NOTIFICATION_BASE = 2_200
         const val COMPLETION_NOTIFICATION_BASE = 102_200
         const val MAX_NETWORK_RETRIES = 2

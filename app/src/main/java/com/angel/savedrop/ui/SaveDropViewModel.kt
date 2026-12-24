@@ -243,7 +243,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     /** Queues a transfer. Different videos/media types run in parallel through WorkManager. */
-    fun download(mediaType: MediaType): Boolean {
+    fun download(mediaType: MediaType, fromQuickShare: Boolean = false): Boolean {
         val current = _uiState.value
         val video = current.video ?: return false
         val downloadKey = DownloadWorkContract.downloadKey(video.platform, video.id, mediaType)
@@ -272,6 +272,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     DownloadWorkContract.KEY_BASE_NAME to baseName,
                     DownloadWorkContract.KEY_MEDIA_TYPE to mediaType.name,
                     DownloadWorkContract.KEY_DOWNLOAD_KEY to downloadKey,
+                    DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN to fromQuickShare,
                 ),
             )
             .setConstraints(
