@@ -19,27 +19,32 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
-import com.angel.savedrop.data.NetworkSupport
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
-import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 
 private object BitmapMemoryCache {
-    private val maxSizeKb = (Runtime.getRuntime().maxMemory() / 1_024L / 8L)
-        .coerceIn(8_192L, 64_000L)
-        .toInt()
+    private val maxSizeKb = (
+        Runtime.getRuntime().maxMemory() / 8L / 1024L
+    ).coerceIn(MIN_CACHE_KB, MAX_CACHE_KB).toInt()
 
     private val cache = object : LruCache<String, Bitmap>(maxSizeKb) {
-        override fun sizeOf(key: String, value: Bitmap): Int =
-            (value.allocationByteCount / 1_024).coerceAtLeast(1)
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return max(1, value.allocationByteCount / 1024)
+        }
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
-    fun put(key: String, bitmap: Bitmap) = cache.put(key, bitmap)
+    fun put(key: String, bitmap: Bitmap) {
+        if (bitmap.byteCount / 1024 <= maxSizeKb) cache.put(key, bitmap)
+    }
+
+    private const val MIN_CACHE_KB = 8 * 1024L
+    private const val MAX_CACHE_KB = 24 * 1024L
 }
 
 @Composable
@@ -56,21 +61,19 @@ fun RemoteImage(
         )
     },
 ) {
-    var measuredSize by remember { mutableStateOf(IntSize.Zero) }
-    val requestEdge = remember(measuredSize) {
-        imageRequestBucket(max(measuredSize.width, measuredSize.height))
-    }
-    val cacheKey = remember(url, requestEdge) { "$url@$requestEdge" }
+    var requestedSize by remember(url) { mutableStateOf(IntSize.Zero) }
+    val sizeBucket = remember(requestedSize) { requestedSize.toSizeBucket() }
+    val cacheKey = remember(url, sizeBucket) { "$url#${sizeBucket.width}x${sizeBucket.height}" }
     var bitmap by remember(cacheKey) { mutableStateOf(BitmapMemoryCache.get(cacheKey)) }
 
-    LaunchedEffect(cacheKey, measuredSize) {
-        if (url.isBlank() || measuredSize == IntSize.Zero || bitmap != null) return@LaunchedEffect
-        bitmap = loadBitmap(url, requestEdge)?.also { BitmapMemoryCache.put(cacheKey, it) }
+    LaunchedEffect(url, cacheKey, sizeBucket) {
+        if (url.isBlank() || sizeBucket == IntSize.Zero || bitmap != null) return@LaunchedEffect
+        bitmap = loadBitmap(url, sizeBucket)?.also { BitmapMemoryCache.put(cacheKey, it) }
     }
 
     Box(
         modifier = modifier.onSizeChanged { size ->
-            if (size.width > 0 && size.height > 0) measuredSize = size
+            if (size.width > 0 && size.height > 0) requestedSize = size
         },
     ) {
         val current = bitmap
@@ -87,66 +90,78 @@ fun RemoteImage(
     }
 }
 
-private suspend fun loadBitmap(url: String, targetEdge: Int): Bitmap? = withContext(Dispatchers.IO) {
-    try {
-        val normalizedUrl = NetworkSupport.normalizeHttpsUrl(url)
-        if (normalizedUrl.isBlank()) return@withContext null
+private suspend fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val uri = URI(url)
+        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank())
 
-        val connection = NetworkSupport.openConnection(
-            url = URL(normalizedUrl),
-            connectTimeoutMillis = 12_000,
-            readTimeoutMillis = 20_000,
-            accept = "image/*",
-        )
+        val connection = URL(uri.toASCIIString()).openConnection() as HttpURLConnection
         try {
-            val status = connection.responseCode
-            if (status !in 200..299) return@withContext null
-            val contentType = connection.contentType.orEmpty().lowercase()
-            if (contentType.isNotBlank() && !contentType.startsWith("image/")) return@withContext null
-            val contentLength = connection.contentLengthLong
-            if (contentLength > MAX_IMAGE_BYTES) return@withContext null
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 18_000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.7",
+            )
+            connection.setRequestProperty("Accept", "image/*")
 
-            val bytes = connection.inputStream.use {
-                NetworkSupport.readBytesLimited(it, MAX_IMAGE_BYTES)
+            if (connection.responseCode !in 200..299) return@runCatching null
+            if (!connection.url.protocol.equals("https", ignoreCase = true)) return@runCatching null
+            val declaredBytes = connection.contentLengthLong
+            if (declaredBytes > MAX_IMAGE_BYTES) return@runCatching null
+
+            val bytes = connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream(
+                    declaredBytes.takeIf { it in 1L..MAX_IMAGE_BYTES.toLong() }?.toInt() ?: 32 * 1024,
+                )
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_IMAGE_BYTES) return@runCatching null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
             }
-            coroutineContext.ensureActive()
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
 
             val options = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(
-                    width = bounds.outWidth,
-                    height = bounds.outHeight,
-                    targetEdge = targetEdge,
-                )
+                inSampleSize = calculateInSampleSize(bounds, requestedSize)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } finally {
             connection.disconnect()
         }
-    } catch (error: CancellationException) {
-        throw error
-    } catch (_: Throwable) {
-        null
-    }
+    }.getOrNull()
 }
 
-private fun calculateInSampleSize(width: Int, height: Int, targetEdge: Int): Int {
+private fun calculateInSampleSize(bounds: BitmapFactory.Options, requestedSize: IntSize): Int {
     var sample = 1
-    val longest = max(width, height)
-    while (longest / (sample * 2) >= targetEdge) sample *= 2
-    return sample.coerceAtLeast(1)
+    while (
+        bounds.outWidth / (sample * 2) >= requestedSize.width &&
+        bounds.outHeight / (sample * 2) >= requestedSize.height
+    ) {
+        sample *= 2
+    }
+    return sample
 }
 
-private fun imageRequestBucket(edge: Int): Int = when {
-    edge <= 128 -> 128
-    edge <= 256 -> 256
-    edge <= 512 -> 512
-    edge <= 1_024 -> 1_024
-    else -> 1_600
+private fun IntSize.toSizeBucket(): IntSize {
+    if (width <= 0 || height <= 0) return IntSize.Zero
+    fun bucket(value: Int): Int = when {
+        value <= 128 -> 128
+        value <= 256 -> 256
+        value <= 512 -> 512
+        else -> 1024
+    }
+    return IntSize(bucket(width), bucket(height))
 }
 
 private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024

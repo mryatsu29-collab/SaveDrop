@@ -1,14 +1,12 @@
 package com.angel.savedrop.data
 
 import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class HistoryStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(
-        PREFERENCES_NAME,
-        Context.MODE_PRIVATE,
-    )
+class HistoryStore(context: Context) {
+    private val preferences = context.getSharedPreferences("savedrop_preferences", Context.MODE_PRIVATE)
 
     fun loadHistory(): List<RecentVideo> {
         return runCatching {
@@ -16,25 +14,20 @@ internal class HistoryStore(context: Context) {
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
-                    val sourceUrl = runCatching {
-                        TikTokUrlNormalizer.normalize(item.optString("sourceUrl"))
-                    }.getOrNull() ?: continue
-
+                    val sourceUrl = item.optString("sourceUrl").trim()
+                    if (sourceUrl.isBlank()) continue
                     add(
                         RecentVideo(
-                            id = item.optString("id").trim().ifBlank { "recent-$index" },
+                            id = item.optString("id"),
                             sourceUrl = sourceUrl,
-                            title = item.optString("title").trim().ifBlank { "Video de TikTok" },
-                            coverUrl = NetworkSupport.normalizeHttpsUrl(item.optString("coverUrl")),
-                            authorName = item.optString("authorName").trim().ifBlank { "TikTok" },
-                            savedAt = item.optLong("savedAt", 0L).coerceAtLeast(0L),
+                            title = item.optString("title").ifBlank { "Video de TikTok" },
+                            coverUrl = item.optString("coverUrl"),
+                            authorName = item.optString("authorName").ifBlank { "TikTok" },
+                            savedAt = item.optLong("savedAt", 0).coerceAtLeast(0),
                         ),
                     )
                 }
-            }
-                .distinctBy(RecentVideo::sourceUrl)
-                .sortedByDescending(RecentVideo::savedAt)
-                .take(MAX_HISTORY_ITEMS)
+            }.distinctBy { it.sourceUrl }.take(MAX_HISTORY_ITEMS)
         }.getOrDefault(emptyList())
     }
 
@@ -48,28 +41,24 @@ internal class HistoryStore(context: Context) {
             savedAt = System.currentTimeMillis(),
         )
 
-        val updated = (listOf(newItem) + loadHistory())
-            .distinctBy(RecentVideo::sourceUrl)
-            .take(MAX_HISTORY_ITEMS)
-        writeHistory(updated)
-        return updated
+        val updated = listOf(newItem) + loadHistory().filterNot { it.sourceUrl == newItem.sourceUrl }
+        val limited = updated.take(MAX_HISTORY_ITEMS)
+        writeHistory(limited)
+        return limited
     }
 
     fun clearHistory() {
-        preferences.edit().remove(KEY_HISTORY).apply()
+        preferences.edit { remove(KEY_HISTORY) }
     }
 
     fun loadThemeMode(): ThemeMode {
         return runCatching {
-            ThemeMode.valueOf(
-                preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name)
-                    ?: ThemeMode.SYSTEM.name,
-            )
+            ThemeMode.valueOf(preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
     }
 
     fun saveThemeMode(mode: ThemeMode) {
-        preferences.edit().putString(KEY_THEME, mode.name).apply()
+        preferences.edit { putString(KEY_THEME, mode.name) }
     }
 
     private fun writeHistory(items: List<RecentVideo>) {
@@ -86,11 +75,10 @@ internal class HistoryStore(context: Context) {
                 },
             )
         }
-        preferences.edit().putString(KEY_HISTORY, array.toString()).apply()
+        preferences.edit { putString(KEY_HISTORY, array.toString()) }
     }
 
     private companion object {
-        const val PREFERENCES_NAME = "savedrop_preferences"
         const val KEY_HISTORY = "recent_videos"
         const val KEY_THEME = "theme_mode"
         const val MAX_HISTORY_ITEMS = 5

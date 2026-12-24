@@ -5,46 +5,65 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
+import kotlin.coroutines.coroutineContext
 
-internal class NativeDownloader(private val context: Context) {
+interface MediaDownloader {
     suspend fun download(
         remoteUrl: String,
         baseName: String,
         mediaType: MediaType,
         onProgress: (Int?) -> Unit,
-    ): DownloadedFile = withContext(Dispatchers.IO) {
-        val normalizedUrl = NetworkSupport.normalizeHttpsUrl(remoteUrl)
-        require(normalizedUrl.isNotBlank()) { "El enlace de descarga no es válido o no es seguro." }
+    ): DownloadedFile
+}
 
-        val connection = NetworkSupport.openConnection(
-            url = URL(normalizedUrl),
-            connectTimeoutMillis = 25_000,
-            readTimeoutMillis = 60_000,
-            accept = when (mediaType) {
-                MediaType.VIDEO -> "video/*,application/octet-stream;q=0.8"
-                MediaType.AUDIO -> "audio/*,video/mp4,application/octet-stream;q=0.8"
-            },
+class NativeDownloader(private val context: Context) : MediaDownloader {
+    override suspend fun download(
+        remoteUrl: String,
+        baseName: String,
+        mediaType: MediaType,
+        onProgress: (Int?) -> Unit,
+    ): DownloadedFile = withContext(Dispatchers.IO) {
+        val uri = runCatching { URI(remoteUrl) }.getOrNull()
+        if (uri?.scheme?.equals("https", ignoreCase = true) != true || uri.host.isNullOrBlank()) {
+            throw IllegalArgumentException("El servicio devolvió una dirección de descarga no segura.")
+        }
+
+        val connection = URL(uri.toASCIIString()).openConnection() as HttpURLConnection
+        connection.connectTimeout = 25_000
+        connection.readTimeout = 60_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.0",
         )
+        connection.setRequestProperty("Accept", "*/*")
 
         try {
             val status = connection.responseCode
             if (status !in 200..299) {
                 throw IllegalStateException("No se pudo descargar el archivo (HTTP $status).")
             }
-
-            val mimeType = resolveMimeType(connection.contentType, mediaType)
-            if (!isCompatibleMimeType(mimeType, mediaType)) {
-                throw IllegalStateException("El servidor devolvió un tipo de archivo incompatible.")
+            if (!connection.url.protocol.equals("https", ignoreCase = true)) {
+                throw IllegalStateException("La descarga fue redirigida a una conexión no segura.")
             }
 
+            val reportedMimeType = connection.contentType
+                ?.substringBefore(';')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            val mimeType = normalizedMimeType(reportedMimeType, mediaType)
             val extension = extensionFor(mimeType, mediaType)
-            val fileName = "${FileNameSanitizer.sanitize(baseName)}.$extension"
+            val fileName = "$baseName.$extension"
+            val totalBytes = connection.contentLengthLong.takeIf { it > 0 }
+            if (totalBytes != null && totalBytes > MAX_DOWNLOAD_BYTES) {
+                throw IllegalStateException("El archivo supera el límite de seguridad de 1 GB.")
+            }
+
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -57,25 +76,24 @@ internal class NativeDownloader(private val context: Context) {
                 ?: throw IllegalStateException("Android no pudo crear el archivo de descarga.")
 
             try {
-                val totalBytes = connection.contentLengthLong.takeIf { it > 0 }
-                val outputStream = resolver.openOutputStream(destination, "w")
-                    ?: throw IllegalStateException("Android no pudo abrir el archivo de destino.")
-
-                BufferedOutputStream(outputStream, BUFFER_SIZE).use { output ->
-                    BufferedInputStream(connection.inputStream, BUFFER_SIZE).use { input ->
+                resolver.openOutputStream(destination, "w")?.use { output ->
+                    connection.inputStream.use { input ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         var copied = 0L
                         var lastReported: Int? = null
 
                         while (true) {
-                            currentCoroutineContext().ensureActive()
+                            coroutineContext.ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
                             copied += count
+                            if (copied > MAX_DOWNLOAD_BYTES) {
+                                throw IllegalStateException("El archivo supera el límite de seguridad de 1 GB.")
+                            }
 
                             val progress = totalBytes?.let {
-                                ((copied * 100L) / it).toInt().coerceIn(0, 99)
+                                ((copied * 100L) / it).toInt().coerceIn(0, 100)
                             }
                             if (progress != lastReported) {
                                 lastReported = progress
@@ -83,18 +101,12 @@ internal class NativeDownloader(private val context: Context) {
                             }
                         }
                         output.flush()
-                        if (copied <= 0L) {
-                            throw IllegalStateException("El servidor devolvió un archivo vacío.")
-                        }
                     }
-                }
+                } ?: throw IllegalStateException("Android no pudo abrir el archivo de destino.")
 
-                currentCoroutineContext().ensureActive()
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                if (resolver.update(destination, values, null, null) <= 0) {
-                    throw IllegalStateException("Android no pudo finalizar el archivo descargado.")
-                }
+                resolver.update(destination, values, null, null)
                 onProgress(100)
 
                 DownloadedFile(destination, fileName, mimeType)
@@ -107,41 +119,33 @@ internal class NativeDownloader(private val context: Context) {
         }
     }
 
-    private fun resolveMimeType(rawMimeType: String?, mediaType: MediaType): String {
-        val normalized = rawMimeType
-            ?.substringBefore(';')
-            ?.trim()
-            ?.lowercase()
-            .orEmpty()
-        return when {
-            normalized.isBlank() || normalized == "application/octet-stream" -> {
-                if (mediaType == MediaType.VIDEO) "video/mp4" else "audio/mp4"
-            }
-            mediaType == MediaType.AUDIO && normalized == "video/mp4" -> "audio/mp4"
-            else -> normalized
-        }
-    }
-
-    private fun isCompatibleMimeType(mimeType: String, mediaType: MediaType): Boolean {
-        return when (mediaType) {
-            MediaType.VIDEO -> mimeType.startsWith("video/")
-            MediaType.AUDIO -> mimeType.startsWith("audio/")
-        }
-    }
-
     private fun extensionFor(mimeType: String, mediaType: MediaType): String {
+        val normalized = mimeType.lowercase()
         return when {
-            mimeType.contains("video/mp4") -> "mp4"
-            mimeType.contains("video/webm") -> "webm"
-            mimeType.contains("audio/mpeg") -> "mp3"
-            mimeType.contains("audio/mp4") || mimeType.contains("audio/aac") -> "m4a"
-            mimeType.contains("audio/webm") -> "webm"
+            normalized.contains("video/mp4") -> "mp4"
+            normalized.contains("video/webm") -> "webm"
+            normalized.contains("audio/mpeg") -> "mp3"
+            normalized.contains("audio/mp4") || normalized.contains("audio/aac") -> "m4a"
+            normalized.contains("audio/webm") -> "webm"
             mediaType == MediaType.VIDEO -> "mp4"
             else -> "m4a"
         }
     }
 
+    private fun normalizedMimeType(reported: String?, mediaType: MediaType): String {
+        val normalized = reported?.lowercase().orEmpty()
+        val matchesMedia = when (mediaType) {
+            MediaType.VIDEO -> normalized.startsWith("video/")
+            MediaType.AUDIO -> normalized.startsWith("audio/")
+        }
+        return if (matchesMedia) normalized else when (mediaType) {
+            MediaType.VIDEO -> "video/mp4"
+            MediaType.AUDIO -> "audio/mp4"
+        }
+    }
+
     private companion object {
         const val BUFFER_SIZE = 64 * 1024
+        const val MAX_DOWNLOAD_BYTES = 1_073_741_824L
     }
 }
