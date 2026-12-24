@@ -1,8 +1,8 @@
-# SaveDrop 2.2.0 · Descargas en segundo plano
+# SaveDrop 2.2.1 · Estados de WorkManager
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-Descargas en segundo plano con WorkManager.
+Corrección para los estados temporales de WorkManager.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 
@@ -12,7 +12,7 @@ Descarga el código de esta etiqueta, abre la carpeta que contiene `settings.gra
 
 | Android | Valor |
 | --- | --- |
-| `versionName` | `2.2.0` |
-| `versionCode` | `17` |
+| `versionName` | `2.2.1` |
+| `versionCode` | `18` |
 
 El código propio de SaveDrop se distribuye bajo [GPLv3](LICENSE).

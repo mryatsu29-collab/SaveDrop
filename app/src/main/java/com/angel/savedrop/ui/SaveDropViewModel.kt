@@ -43,8 +43,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private val pendingDownloadStore = PendingDownloadStore(application)
     private var analysisJob: Job? = null
 
-    private var observedWork: LiveData<WorkInfo>? = null
-    private var workObserver: Observer<WorkInfo>? = null
+    // WorkManager can briefly emit null while a new request is being persisted.
+    // Keep the nullable type all the way through the LiveData/Observer pair.
+    private var observedWork: LiveData<WorkInfo?>? = null
+    private var workObserver: Observer<WorkInfo?>? = null
 
     private val _uiState = MutableStateFlow(
         AppUiState(
@@ -303,7 +305,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private fun observeDownload(workId: UUID, mediaType: MediaType) {
         detachWorkObserver()
         val liveData = workManager.getWorkInfoByIdLiveData(workId)
-        val observer = Observer<WorkInfo> { info ->
+        val observer = Observer<WorkInfo?> { info ->
             // The database can briefly return null while a newly enqueued request is being inserted.
             // Keep observing instead of losing the background transfer during that small race.
             if (info == null) return@Observer
