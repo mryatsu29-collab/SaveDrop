@@ -8,15 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.angel.savedrop.ui.QuickShareSheet
 import com.angel.savedrop.ui.SaveDropViewModel
 import com.angel.savedrop.ui.extractSharedText
 import com.angel.savedrop.ui.theme.SaveDropTheme
-import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
 
 /**
  * Lightweight translucent entry point shown from Android's Share sheet.
@@ -40,15 +40,14 @@ class ShareDownloadActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            val isDark = isSaveDropDarkTheme(state.themeMode)
-
             SaveDropTheme(mode = state.themeMode) {
-                DisposableEffect(isDark) {
+                val useDarkSystemIcons = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+
+                SideEffect {
                     WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = !isDark
-                        isAppearanceLightNavigationBars = !isDark
+                        isAppearanceLightStatusBars = useDarkSystemIcons
+                        isAppearanceLightNavigationBars = useDarkSystemIcons
                     }
-                    onDispose { }
                 }
 
                 QuickShareSheet(

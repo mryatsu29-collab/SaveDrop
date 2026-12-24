@@ -9,12 +9,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -71,6 +74,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -115,6 +120,14 @@ fun SaveDropApp(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
+    val themeIconRotation by animateFloatAsState(
+        targetValue = if (isDark) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 420f,
+        ),
+        label = "themeIconRotation",
+    )
 
     var pendingDownloadPermission by remember { mutableStateOf<MediaType?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -182,7 +195,7 @@ fun SaveDropApp(
     val hasFeedback = state.error.isNotBlank() || state.notice.isNotBlank()
     LaunchedEffect(state.video?.id) {
         if (state.video != null) {
-            delay(70L)
+            delay(110L)
             val resultIndex = RESULT_ITEM_BASE_INDEX + if (hasFeedback) 1 else 0
             listState.animateScrollToItem(resultIndex)
         }
@@ -219,18 +232,36 @@ fun SaveDropApp(
                 },
                 actions = {
                     FilledTonalIconButton(onClick = onToggleTheme) {
-                        AnimatedContent(
-                            targetState = isDark,
-                            transitionSpec = {
-                                (fadeIn(tween(MotionFast, easing = MotionEasingStandard)) + scaleIn(initialScale = 0.9f, animationSpec = tween(MotionFast, easing = MotionEasingEmphasized))) togetherWith
-                                    (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) + scaleOut(targetScale = 0.9f, animationSpec = tween(MotionFast, easing = MotionEasingStandard)))
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                rotationZ = themeIconRotation
                             },
-                            label = "themeIcon",
-                        ) { dark ->
-                            Icon(
-                                imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
-                            )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AnimatedContent(
+                                targetState = isDark,
+                                transitionSpec = {
+                                    (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+                                        scaleIn(
+                                            initialScale = 0.72f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = 460f,
+                                            ),
+                                        )) togetherWith
+                                        (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+                                            scaleOut(
+                                                targetScale = 0.72f,
+                                                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                                            ))
+                                },
+                                label = "themeIcon",
+                            ) { dark ->
+                                Icon(
+                                    imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(4.dp))
@@ -290,7 +321,10 @@ fun SaveDropApp(
 
                 state.video?.let { video ->
                     item(key = "result-${video.id}", contentType = "result") {
-                        SmoothAppear(appearanceKey = video.id) {
+                        SmoothAppear(
+                            appearanceKey = video.id,
+                            elastic = true,
+                        ) {
                             ResultSectionHost(
                                 video = video,
                                 onDownloadVideo = onDownloadVideo,
@@ -324,23 +358,57 @@ fun SaveDropApp(
 @Composable
 private fun SmoothAppear(
     appearanceKey: Any?,
+    elastic: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var visible by remember(appearanceKey) { mutableStateOf(false) }
     LaunchedEffect(appearanceKey) { visible = true }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+    val enterTransition = if (elastic) {
+        expandVertically(
+            expandFrom = Alignment.Top,
+            animationSpec = spring(
+                dampingRatio = 0.74f,
+                stiffness = 330f,
+            ),
+        ) + fadeIn(
+            animationSpec = tween(
+                durationMillis = MotionMedium,
+                delayMillis = 45,
+                easing = MotionEasingStandard,
+            ),
+        ) + scaleIn(
+            initialScale = 0.93f,
+            transformOrigin = TransformOrigin(0.5f, 0f),
+            animationSpec = spring(
+                dampingRatio = 0.68f,
+                stiffness = 390f,
+            ),
+        )
+    } else {
+        fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
             slideInVertically(
-                initialOffsetY = { height -> (height / 14).coerceAtMost(28) },
+                initialOffsetY = { height -> (height / 12).coerceAtMost(30) },
                 animationSpec = tween(MotionSlow, easing = MotionEasingEmphasized),
             ) +
             scaleIn(
-                initialScale = 0.992f,
+                initialScale = 0.985f,
                 animationSpec = tween(MotionMedium, easing = MotionEasingEmphasized),
-            ),
-        exit = fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+            )
+    }
+
+    val exitTransition = if (elastic) {
+        shrinkVertically(
+            shrinkTowards = Alignment.Top,
+            animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
+        ) + fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+            scaleOut(
+                targetScale = 0.97f,
+                transformOrigin = TransformOrigin(0.5f, 0f),
+                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+            )
+    } else {
+        fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
             slideOutVertically(
                 targetOffsetY = { height -> -(height / 24).coerceAtMost(16) },
                 animationSpec = tween(MotionFast, easing = MotionEasingStandard),
@@ -348,7 +416,13 @@ private fun SmoothAppear(
             scaleOut(
                 targetScale = 0.996f,
                 animationSpec = tween(MotionFast, easing = MotionEasingStandard),
-            ),
+            )
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = enterTransition,
+        exit = exitTransition,
     ) {
         content()
     }

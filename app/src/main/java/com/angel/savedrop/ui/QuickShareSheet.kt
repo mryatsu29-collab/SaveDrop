@@ -8,12 +8,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -62,7 +64,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +82,6 @@ import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.RemoteImage
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
-import com.angel.savedrop.ui.theme.MotionEasingEmphasized
 import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.smoothPress
 import kotlinx.coroutines.delay
@@ -192,8 +196,8 @@ fun QuickShareSheet(
             enter = slideInVertically(
                 initialOffsetY = { height -> (height * 0.42f).toInt() },
                 animationSpec = spring(
-                    dampingRatio = 0.92f,
-                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = 0.78f,
+                    stiffness = 310f,
                 ),
             ) + fadeIn(
                 animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
@@ -209,6 +213,12 @@ fun QuickShareSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = 0.76f,
+                            stiffness = 300f,
+                        ),
+                    )
                     .clickable(
                         interactionSource = panelInteraction,
                         indication = null,
@@ -243,14 +253,33 @@ fun QuickShareSheet(
                     AnimatedContent(
                         targetState = stage,
                         transitionSpec = {
-                            (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
-                                slideInVertically(
-                                    initialOffsetY = { height -> (height / 14).coerceAtMost(18) },
-                                    animationSpec = tween(MotionMedium, easing = MotionEasingEmphasized),
-                                )) togetherWith
+                            (fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = MotionMedium,
+                                    delayMillis = 35,
+                                    easing = MotionEasingStandard,
+                                ),
+                            ) + slideInVertically(
+                                initialOffsetY = { height -> (height / 8).coerceAtMost(28) },
+                                animationSpec = spring(
+                                    dampingRatio = 0.74f,
+                                    stiffness = 340f,
+                                ),
+                            ) + scaleIn(
+                                initialScale = 0.94f,
+                                transformOrigin = TransformOrigin(0.5f, 0f),
+                                animationSpec = spring(
+                                    dampingRatio = 0.68f,
+                                    stiffness = 390f,
+                                ),
+                            )) togetherWith
                                 (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
                                     slideOutVertically(
-                                        targetOffsetY = { height -> -(height / 20).coerceAtMost(12) },
+                                        targetOffsetY = { height -> -(height / 18).coerceAtMost(14) },
+                                        animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                                    ) + scaleOut(
+                                        targetScale = 0.98f,
+                                        transformOrigin = TransformOrigin(0.5f, 0f),
                                         animationSpec = tween(MotionFast, easing = MotionEasingStandard),
                                     ))
                         },
@@ -363,9 +392,47 @@ private fun QuickShareReady(
     onDownload: () -> Unit,
     onOpenFullApp: () -> Unit,
 ) {
+    var revealPreview by remember(video.id) { mutableStateOf(false) }
+    var revealActions by remember(video.id) { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val previewOffset = with(density) { 16.dp.toPx() }
+    val actionOffset = with(density) { 20.dp.toPx() }
+
+    LaunchedEffect(video.id) {
+        delay(45)
+        revealPreview = true
+        delay(115)
+        revealActions = true
+    }
+
+    val previewProgress by animateFloatAsState(
+        targetValue = if (revealPreview) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 370f,
+        ),
+        label = "quickPreviewReveal",
+    )
+    val actionProgress by animateFloatAsState(
+        targetValue = if (revealActions) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.76f,
+            stiffness = 340f,
+        ),
+        label = "quickActionsReveal",
+    )
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = previewProgress.coerceIn(0f, 1f)
+                    translationY = (1f - previewProgress) * previewOffset
+                    val scale = 0.95f + (0.05f * previewProgress)
+                    scaleX = scale
+                    scaleY = scale
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -421,6 +488,13 @@ private fun QuickShareReady(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .graphicsLayer {
+                    alpha = actionProgress.coerceIn(0f, 1f)
+                    translationY = (1f - actionProgress) * actionOffset
+                    val scale = 0.965f + (0.035f * actionProgress)
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .smoothPress(interactionSource),
             interactionSource = interactionSource,
             shape = RoundedCornerShape(16.dp),
@@ -435,7 +509,12 @@ private fun QuickShareReady(
 
         TextButton(
             onClick = onOpenFullApp,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .graphicsLayer {
+                    alpha = actionProgress.coerceIn(0f, 1f)
+                    translationY = (1f - actionProgress) * (actionOffset * 0.65f)
+                },
         ) {
             Icon(
                 imageVector = Icons.Rounded.Launch,

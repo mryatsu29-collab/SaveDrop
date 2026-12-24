@@ -40,18 +40,24 @@ import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +70,7 @@ import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.smoothPress
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun ResultSection(
@@ -78,6 +85,53 @@ internal fun ResultSection(
     onOpenOriginal: () -> Unit,
     onShareFile: (() -> Unit)?,
 ) {
+    var revealMedia by remember(video.id) { mutableStateOf(false) }
+    var revealDetails by remember(video.id) { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val mediaOffsetPx = with(density) { 18.dp.toPx() }
+    val detailsOffsetPx = with(density) { 24.dp.toPx() }
+
+    LaunchedEffect(video.id) {
+        revealMedia = false
+        revealDetails = false
+        delay(90)
+        revealMedia = true
+        delay(105)
+        revealDetails = true
+    }
+
+    val mediaProgress by animateFloatAsState(
+        targetValue = if (revealMedia) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 360f,
+        ),
+        label = "resultMediaReveal",
+    )
+    val detailsProgress by animateFloatAsState(
+        targetValue = if (revealDetails) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.76f,
+            stiffness = 330f,
+        ),
+        label = "resultDetailsReveal",
+    )
+
+    val mediaMotion = Modifier.graphicsLayer {
+        alpha = mediaProgress.coerceIn(0f, 1f)
+        translationY = (1f - mediaProgress) * mediaOffsetPx
+        val scale = 0.955f + (0.045f * mediaProgress)
+        scaleX = scale
+        scaleY = scale
+    }
+    val detailsMotion = Modifier.graphicsLayer {
+        alpha = detailsProgress.coerceIn(0f, 1f)
+        translationY = (1f - detailsProgress) * detailsOffsetPx
+        val scale = 0.97f + (0.03f * detailsProgress)
+        scaleX = scale
+        scaleY = scale
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle(eyebrow = "Resultado", title = "Vista previa")
         ContentSurface(contentPadding = PaddingValues(0.dp)) {
@@ -88,7 +142,8 @@ internal fun ResultSection(
                             video = video,
                             modifier = Modifier
                                 .weight(0.44f)
-                                .aspectRatio(0.78f),
+                                .aspectRatio(0.78f)
+                                .then(mediaMotion),
                         )
                         ResultDetails(
                             video = video,
@@ -101,7 +156,9 @@ internal fun ResultSection(
                             onCopyLink = onCopyLink,
                             onOpenOriginal = onOpenOriginal,
                             onShareFile = onShareFile,
-                            modifier = Modifier.weight(0.56f),
+                            modifier = Modifier
+                                .weight(0.56f)
+                                .then(detailsMotion),
                         )
                     }
                 } else {
@@ -110,7 +167,8 @@ internal fun ResultSection(
                             video = video,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(0.72f),
+                                .aspectRatio(0.72f)
+                                .then(mediaMotion),
                         )
                         ResultDetails(
                             video = video,
@@ -123,6 +181,7 @@ internal fun ResultSection(
                             onCopyLink = onCopyLink,
                             onOpenOriginal = onOpenOriginal,
                             onShareFile = onShareFile,
+                            modifier = detailsMotion,
                         )
                     }
                 }

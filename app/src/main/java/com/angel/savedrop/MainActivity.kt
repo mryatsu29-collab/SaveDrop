@@ -12,8 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -22,7 +23,6 @@ import com.angel.savedrop.ui.SaveDropApp
 import com.angel.savedrop.ui.extractSharedText
 import com.angel.savedrop.ui.SaveDropViewModel
 import com.angel.savedrop.ui.theme.SaveDropTheme
-import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
 
 class MainActivity : ComponentActivity() {
     private val saveDropViewModel: SaveDropViewModel by viewModels()
@@ -72,20 +72,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by saveDropViewModel.uiState.collectAsStateWithLifecycle()
-            val isDark = isSaveDropDarkTheme(state.themeMode)
-
             SaveDropTheme(mode = state.themeMode) {
-                val surfaceColor = MaterialTheme.colorScheme.surface.toArgb()
-                val backgroundColor = MaterialTheme.colorScheme.background.toArgb()
+                val surfaceColor = MaterialTheme.colorScheme.surface
+                val backgroundColor = MaterialTheme.colorScheme.background
+                val useDarkSystemIcons = surfaceColor.luminance() > 0.5f
 
-                DisposableEffect(surfaceColor, backgroundColor, isDark) {
-                    window.statusBarColor = surfaceColor
-                    window.navigationBarColor = backgroundColor
+                SideEffect {
+                    window.statusBarColor = surfaceColor.toArgb()
+                    window.navigationBarColor = backgroundColor.toArgb()
                     WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = !isDark
-                        isAppearanceLightNavigationBars = !isDark
+                        isAppearanceLightStatusBars = useDarkSystemIcons
+                        isAppearanceLightNavigationBars = useDarkSystemIcons
                     }
-                    onDispose { }
                 }
 
                 SaveDropApp(
