@@ -25,7 +25,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +79,6 @@ import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
-import com.angel.savedrop.ui.components.GlassSurface
 import com.angel.savedrop.ui.components.RemoteImage
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
@@ -95,7 +93,7 @@ private enum class QuickShareStage {
     ERROR,
 }
 
-/** Compact frosted-glass sheet used when SaveDrop is selected from another app's Share menu. */
+/** Compact, solid-color bottom sheet used when SaveDrop is selected from another app's Share menu. */
 @Composable
 fun QuickShareSheet(
     state: AppUiState,
@@ -173,7 +171,7 @@ fun QuickShareSheet(
     }
 
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (panelVisible) 0.18f else 0f,
+        targetValue = if (panelVisible) 0.30f else 0f,
         animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
         label = "quickShareScrim",
     )
@@ -198,8 +196,8 @@ fun QuickShareSheet(
             enter = slideInVertically(
                 initialOffsetY = { height -> (height * 0.42f).toInt() },
                 animationSpec = spring(
-                    dampingRatio = 0.78f,
-                    stiffness = 310f,
+                    dampingRatio = 0.88f,
+                    stiffness = 270f,
                 ),
             ) + fadeIn(
                 animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
@@ -211,14 +209,14 @@ fun QuickShareSheet(
                 animationSpec = tween(MotionFast, easing = MotionEasingStandard),
             ),
         ) {
-            GlassSurface(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
                     .animateContentSize(
                         animationSpec = spring(
-                            dampingRatio = 0.76f,
-                            stiffness = 300f,
+                            dampingRatio = 0.9f,
+                            stiffness = 260f,
                         ),
                     )
                     .clickable(
@@ -226,23 +224,23 @@ fun QuickShareSheet(
                         indication = null,
                         onClick = {},
                     ),
-                shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-                contentPadding = PaddingValues(0.dp),
-                emphasized = true,
-                elevation = 16.dp,
+                shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 14.dp,
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .width(38.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
+                            .background(MaterialTheme.colorScheme.outlineVariant)
                             .align(Alignment.CenterHorizontally),
                     )
                     Spacer(Modifier.height(14.dp))
@@ -264,15 +262,15 @@ fun QuickShareSheet(
                             ) + slideInVertically(
                                 initialOffsetY = { height -> (height / 8).coerceAtMost(28) },
                                 animationSpec = spring(
-                                    dampingRatio = 0.74f,
-                                    stiffness = 340f,
+                                    dampingRatio = 0.87f,
+                                    stiffness = 285f,
                                 ),
                             ) + scaleIn(
                                 initialScale = 0.94f,
                                 transformOrigin = TransformOrigin(0.5f, 0f),
                                 animationSpec = spring(
-                                    dampingRatio = 0.68f,
-                                    stiffness = 390f,
+                                    dampingRatio = 0.85f,
+                                    stiffness = 315f,
                                 ),
                             )) togetherWith
                                 (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
@@ -319,28 +317,41 @@ private fun QuickShareHeader(onClose: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(R.mipmap.ic_launcher),
-            contentDescription = null,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(13.dp)),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Surface(
+            modifier = Modifier.size(50.dp),
+            shape = RoundedCornerShape(17.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
+            }
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "Guardar con SaveDrop",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "Sin salir de la aplicación actual",
+                text = "Descarga rápida sin salir de aquí",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = onClose) {
-            Icon(Icons.Rounded.Close, contentDescription = "Cerrar")
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, contentDescription = "Cerrar")
+            }
         }
     }
 }
@@ -354,18 +365,27 @@ private fun QuickShareLoading(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(38.dp),
-            strokeWidth = 3.dp,
-        )
-        Spacer(Modifier.height(16.dp))
+        Surface(
+            modifier = Modifier.size(66.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(32.dp),
+                    strokeWidth = 3.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Spacer(Modifier.height(17.dp))
         Text(
             text = "Preparando el video…",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -379,10 +399,11 @@ private fun QuickShareLoading(
                 Text("Reintentar ahora")
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(20.dp))
         LinearProgressIndicator(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(5.dp)
                 .clip(CircleShape),
         )
     }
@@ -397,55 +418,56 @@ private fun QuickShareReady(
     var revealPreview by remember(video.id) { mutableStateOf(false) }
     var revealActions by remember(video.id) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val previewOffset = with(density) { 16.dp.toPx() }
-    val actionOffset = with(density) { 20.dp.toPx() }
+    val previewOffset = with(density) { 14.dp.toPx() }
+    val actionOffset = with(density) { 16.dp.toPx() }
 
     LaunchedEffect(video.id) {
-        delay(45)
+        delay(35)
         revealPreview = true
-        delay(115)
+        delay(95)
         revealActions = true
     }
 
     val previewProgress by animateFloatAsState(
         targetValue = if (revealPreview) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 370f,
+            dampingRatio = 0.88f,
+            stiffness = 300f,
         ),
         label = "quickPreviewReveal",
     )
     val actionProgress by animateFloatAsState(
         targetValue = if (revealActions) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.76f,
-            stiffness = 340f,
+            dampingRatio = 0.9f,
+            stiffness = 285f,
         ),
         label = "quickActionsReveal",
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     alpha = previewProgress.coerceIn(0f, 1f)
                     translationY = (1f - previewProgress) * previewOffset
-                    val scale = 0.95f + (0.05f * previewProgress)
+                    val scale = 0.98f + (0.02f * previewProgress)
                     scaleX = scale
                     scaleY = scale
                 },
-            verticalAlignment = Alignment.CenterVertically,
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
-            GlassSurface(
-                modifier = Modifier.size(92.dp),
-                shape = RoundedCornerShape(18.dp),
-                contentPadding = PaddingValues(0.dp),
-                tint = MaterialTheme.colorScheme.surfaceVariant,
-                elevation = 4.dp,
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (video.coverUrl.isNotBlank()) {
@@ -460,58 +482,55 @@ private fun QuickShareReady(
                             imageVector = Icons.Rounded.Movie,
                             contentDescription = null,
                             modifier = Modifier.size(34.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
-            }
 
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                PlatformBadge(video.platform)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = video.title.ifBlank { "Video listo para descargar" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    text = "@${video.author.uniqueId.ifBlank { video.author.nickname }}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    PlatformBadge(video.platform)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = video.title.ifBlank { "Video listo para descargar" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = "@${video.author.uniqueId.ifBlank { video.author.nickname }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
         val interactionSource = remember { MutableInteractionSource() }
         Button(
             onClick = onDownload,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(56.dp)
                 .graphicsLayer {
                     alpha = actionProgress.coerceIn(0f, 1f)
                     translationY = (1f - actionProgress) * actionOffset
-                    val scale = 0.965f + (0.035f * actionProgress)
+                    val scale = 0.985f + (0.015f * actionProgress)
                     scaleX = scale
                     scaleY = scale
                 }
                 .smoothPress(interactionSource),
             interactionSource = interactionSource,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
         ) {
             Icon(Icons.Rounded.Download, contentDescription = null)
             Spacer(Modifier.width(9.dp))
-            Text(
-                text = "Descargar video",
-                fontWeight = FontWeight.Bold,
-            )
+            Text(text = "Descargar video", fontWeight = FontWeight.Bold)
         }
 
         TextButton(

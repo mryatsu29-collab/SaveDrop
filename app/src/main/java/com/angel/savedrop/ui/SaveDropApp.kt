@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -79,7 +78,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
@@ -103,8 +101,6 @@ import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.ContentSurface
-import com.angel.savedrop.ui.components.FrostedBackdrop
-import com.angel.savedrop.ui.components.GlassSurface
 import com.angel.savedrop.ui.components.Footer
 import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
@@ -280,9 +276,11 @@ fun SaveDropApp(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        FrostedBackdrop(modifier = Modifier.fillMaxSize())
-
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
@@ -290,94 +288,84 @@ fun SaveDropApp(
                     scaleX = themeContentScale.value
                     scaleY = themeContentScale.value
                 },
-            containerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                GlassSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RectangleShape,
-                    contentPadding = PaddingValues(0.dp),
-                    emphasized = true,
-                    elevation = 3.dp,
-                ) {
-                    TopAppBar(
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.logo_mark),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(34.dp),
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.logo_mark),
+                            contentDescription = null,
+                            modifier = Modifier.size(34.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = "SaveDrop",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Descargas simples",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    FilledTonalIconButton(
+                        onClick = onToggleTheme,
+                        enabled = !isThemeTransitionRunning,
+                    ) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                rotationZ = themeIconRotation
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AnimatedContent(
+                                targetState = isDark,
+                                transitionSpec = {
+                                    (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+                                        scaleIn(
+                                            initialScale = 0.72f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = 460f,
+                                            ),
+                                        )) togetherWith
+                                        (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+                                            scaleOut(
+                                                targetScale = 0.72f,
+                                                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                                            ))
+                                },
+                                label = "themeIcon",
+                            ) { dark ->
+                                Icon(
+                                    imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = "SaveDrop",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = "Descargas simples",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
-                        },
-                        actions = {
-                            FilledTonalIconButton(
-                                onClick = onToggleTheme,
-                                enabled = !isThemeTransitionRunning,
-                            ) {
-                                Box(
-                                    modifier = Modifier.graphicsLayer {
-                                        rotationZ = themeIconRotation
-                                    },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    AnimatedContent(
-                                        targetState = isDark,
-                                        transitionSpec = {
-                                            (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
-                                                scaleIn(
-                                                    initialScale = 0.72f,
-                                                    animationSpec = spring(
-                                                        dampingRatio = 0.72f,
-                                                        stiffness = 460f,
-                                                    ),
-                                                )) togetherWith
-                                                (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
-                                                    scaleOut(
-                                                        targetScale = 0.72f,
-                                                        animationSpec = tween(
-                                                            MotionFast,
-                                                            easing = MotionEasingStandard,
-                                                        ),
-                                                    ))
-                                        },
-                                        label = "themeIcon",
-                                    ) { dark ->
-                                        Icon(
-                                            imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                            contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            FilledTonalIconButton(onClick = onShareApp) {
-                                Icon(Icons.Rounded.Share, contentDescription = "Compartir SaveDrop")
-                            }
-                            Spacer(Modifier.width(8.dp))
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    )
-                }
-            },
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    FilledTonalIconButton(onClick = onShareApp) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Compartir SaveDrop")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            )
+        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -477,8 +465,8 @@ private fun SmoothAppear(
         expandVertically(
             expandFrom = Alignment.Top,
             animationSpec = spring(
-                dampingRatio = 0.74f,
-                stiffness = 330f,
+                dampingRatio = 0.86f,
+                stiffness = 300f,
             ),
         ) + fadeIn(
             animationSpec = tween(
@@ -487,11 +475,11 @@ private fun SmoothAppear(
                 easing = MotionEasingStandard,
             ),
         ) + scaleIn(
-            initialScale = 0.93f,
+            initialScale = 0.97f,
             transformOrigin = TransformOrigin(0.5f, 0f),
             animationSpec = spring(
-                dampingRatio = 0.68f,
-                stiffness = 390f,
+                dampingRatio = 0.84f,
+                stiffness = 330f,
             ),
         )
     } else {
@@ -581,21 +569,61 @@ private fun ResultSectionHost(
 
 @Composable
 private fun Hero() {
-    Column(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
-        Text(
-            text = "Guarda videos sin complicarte.",
-            style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Text(
-            text = "Compártelo desde TikTok o X, o pega el enlace. SaveDrop lo analiza y lo guarda incluso si cierras la app.",
-            modifier = Modifier.widthIn(max = 620.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        text = "TIKTOK + X",
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Text(
+                    text = "Guarda videos sin complicarte.",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    text = "Comparte el video o pega su enlace. SaveDrop lo prepara y continúa descargando aunque cierres la app.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                )
+            }
+
+            Surface(
+                modifier = Modifier.size(62.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shadowElevation = 3.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -612,14 +640,29 @@ private fun SearchPanel(
     val analyzeInteraction = remember { MutableInteractionSource() }
 
     ContentSurface {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Nuevo enlace", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Comparte el video directamente a SaveDrop o pega un enlace de TikTok, X/Twitter o t.co.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(15.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Nuevo enlace", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Pega un enlace o comparte el video directamente a SaveDrop.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -630,13 +673,16 @@ private fun SearchPanel(
                     .semantics { contentDescription = "Enlace de TikTok o X/Twitter" },
                 enabled = !isLoading,
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 placeholder = { Text("https://www.tiktok.com/… o https://x.com/…") },
                 leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                 trailingIcon = {
                     AnimatedContent(
                         targetState = url.isBlank(),
-                        transitionSpec = { fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith fadeOut(tween(MotionFast, easing = MotionEasingStandard)) },
+                        transitionSpec = {
+                            fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith
+                                fadeOut(tween(MotionFast, easing = MotionEasingStandard))
+                        },
                         label = "urlAction",
                     ) { isBlank ->
                         if (isBlank) {
@@ -657,11 +703,12 @@ private fun SearchPanel(
                 keyboardActions = KeyboardActions(onSearch = { onAnalyze() }),
                 isError = hasError,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.66f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.54f),
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.54f),
-                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.56f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
                 ),
             )
 
@@ -670,10 +717,10 @@ private fun SearchPanel(
                 enabled = url.isNotBlank() && !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(56.dp)
                     .smoothPress(analyzeInteraction),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 18.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
                 interactionSource = analyzeInteraction,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -693,8 +740,10 @@ private fun SearchPanel(
                 AnimatedContent(
                     targetState = isLoading,
                     transitionSpec = {
-                        (fadeIn(tween(MotionFast, easing = MotionEasingStandard)) + scaleIn(initialScale = 0.97f, animationSpec = tween(MotionFast, easing = MotionEasingEmphasized))) togetherWith
-                            (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) + scaleOut(targetScale = 0.97f, animationSpec = tween(MotionFast, easing = MotionEasingStandard)))
+                        (fadeIn(tween(MotionFast, easing = MotionEasingStandard)) +
+                            scaleIn(initialScale = 0.98f, animationSpec = tween(MotionFast, easing = MotionEasingEmphasized))) togetherWith
+                            (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+                                scaleOut(targetScale = 0.98f, animationSpec = tween(MotionFast, easing = MotionEasingStandard)))
                     },
                     label = "analyzeButton",
                 ) { loading ->
@@ -710,7 +759,7 @@ private fun SearchPanel(
                         } else {
                             Icon(Icons.Rounded.Search, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Analizar video")
+                            Text("Analizar video", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -718,7 +767,7 @@ private fun SearchPanel(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 InfoCapsule(Icons.Rounded.Share, "Compartir directo", Modifier.weight(1f))
                 InfoCapsule(Icons.Rounded.Shield, "Segundo plano", Modifier.weight(1f))
@@ -730,7 +779,7 @@ private fun SearchPanel(
 @Composable
 private fun FeedbackMessage(error: String, notice: String) {
     val isError = error.isNotBlank()
-    GlassSurface(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
@@ -740,17 +789,15 @@ private fun FeedbackMessage(error: String, notice: String) {
                 ),
             )
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(0.dp),
-        tint = if (isError) {
+        shape = RoundedCornerShape(20.dp),
+        color = if (isError) {
             MaterialTheme.colorScheme.errorContainer
         } else {
             MaterialTheme.colorScheme.primaryContainer
         },
-        elevation = 4.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 17.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
@@ -781,6 +828,6 @@ private fun FeedbackMessage(error: String, notice: String) {
 }
 
 private const val RESULT_ITEM_BASE_INDEX = 2
-private const val THEME_COVER_MS = 175
-private const val THEME_REVEAL_MS = 310
+private const val THEME_COVER_MS = 165
+private const val THEME_REVEAL_MS = 285
 private const val THEME_HIDDEN_SCALE = 0.996f

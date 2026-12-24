@@ -18,7 +18,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -107,9 +106,9 @@ import com.angel.savedrop.ui.theme.MotionEasingStandard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private val PlayerChrome = Color(0xE8172033)
-private val PlayerStage = Color(0xFF0B0F16)
-private val PlayerMutedText = Color(0xFFCAD3E0)
+private val PlayerChrome = Color(0xFF172033)
+private val PlayerStage = Color(0xFF0A0F18)
+private val PlayerMutedText = Color(0xFFC7D0DE)
 
 @Composable
 internal fun IntegratedVideoPlayer(
@@ -176,14 +175,12 @@ private fun VideoPoster(
             }
         }
 
-        GlassSurface(
+        Surface(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(14.dp),
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(0.dp),
-            tint = MaterialTheme.colorScheme.secondaryContainer,
-            elevation = 4.dp,
+            color = MaterialTheme.colorScheme.secondaryContainer,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -210,7 +207,7 @@ private fun VideoPoster(
                 .size(68.dp),
             shape = CircleShape,
             color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-            shadowElevation = 8.dp,
+            shadowElevation = 4.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -222,14 +219,12 @@ private fun VideoPoster(
             }
         }
 
-        GlassSurface(
+        Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(14.dp),
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(0.dp),
-            tint = PlayerChrome,
-            elevation = 4.dp,
+            color = PlayerChrome,
         ) {
             Text(
                 text = if (enabled) "Toca para reproducir sin salir de la app" else "Este video no incluye una URL reproducible",
@@ -504,52 +499,44 @@ private fun PlayerCanvas(
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
-                GlassSurface(
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    tint = PlayerChrome,
-                    emphasized = true,
-                    elevation = 4.dp,
+                        .background(PlayerChrome)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (inFullscreen) {
-                            IconButton(onClick = onToggleFullscreen) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Cerrar pantalla completa",
-                                    tint = Color.White,
-                                )
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Reproduciendo en SaveDrop",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(onClick = onToggleMute) {
+                    if (inFullscreen) {
+                        IconButton(onClick = onToggleFullscreen) {
                             Icon(
-                                if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                                contentDescription = if (isMuted) "Activar sonido" else "Silenciar",
+                                Icons.Rounded.Close,
+                                contentDescription = "Cerrar pantalla completa",
                                 tint = Color.White,
                             )
                         }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Reproduciendo en SaveDrop",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = onToggleMute) {
+                        Icon(
+                            if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = if (isMuted) "Activar sonido" else "Silenciar",
+                            tint = Color.White,
+                        )
                     }
                 }
 
@@ -578,15 +565,12 @@ private fun PlayerCanvas(
                 }
 
                 if (error != null) {
-                    GlassSurface(
+                    Surface(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(24.dp),
                         shape = RoundedCornerShape(18.dp),
-                        contentPadding = PaddingValues(0.dp),
-                        tint = PlayerChrome,
-                        emphasized = true,
-                        elevation = 8.dp,
+                        color = PlayerChrome,
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -683,13 +667,10 @@ private fun PlayerControls(
         label = "playerProgress",
     )
 
-    GlassSurface(
+    Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(0.dp),
-        tint = PlayerChrome,
-        emphasized = true,
-        elevation = 5.dp,
+        color = PlayerChrome,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -803,14 +784,11 @@ private fun PlayerControls(
 
 @Composable
 private fun PlayerStats(video: VideoData) {
-    GlassSurface(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp),
-        shape = RoundedCornerShape(0.dp),
-        contentPadding = PaddingValues(0.dp),
-        tint = PlayerChrome,
-        elevation = 0.dp,
+        color = PlayerChrome,
     ) {
         Row(
             modifier = Modifier

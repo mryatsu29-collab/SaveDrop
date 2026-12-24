@@ -14,13 +14,16 @@ import com.angel.savedrop.data.ThemeMode
 private val LightColors = lightColorScheme(
     primary = BrandBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF173B72),
+    primaryContainer = Color(0xFFE8EDFF),
+    onPrimaryContainer = Color(0xFF193A77),
     secondary = BrandTeal,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD7F3EF),
-    onSecondaryContainer = Color(0xFF124B46),
-    tertiary = Color(0xFF7C3AED),
+    secondaryContainer = Color(0xFFDDF7F1),
+    onSecondaryContainer = Color(0xFF0E5148),
+    tertiary = BrandCoral,
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFE4E8),
+    onTertiaryContainer = Color(0xFF7E2635),
     background = CanvasLight,
     onBackground = TextPrimaryLight,
     surface = SurfaceLight,
@@ -28,22 +31,26 @@ private val LightColors = lightColorScheme(
     surfaceVariant = SurfaceSoftLight,
     onSurfaceVariant = TextSecondaryLight,
     outline = BorderLight,
-    outlineVariant = BorderLight,
+    outlineVariant = Color(0xFFE7ECF4),
     error = Color(0xFFB42318),
     errorContainer = Color(0xFFFEE4E2),
     onErrorContainer = Color(0xFF7A271A),
+    scrim = Color(0xFF07101F),
 )
 
 private val DarkColors = darkColorScheme(
     primary = BrandBlueDark,
-    onPrimary = Color(0xFF082A56),
-    primaryContainer = Color(0xFF173A68),
-    onPrimaryContainer = Color(0xFFD8E7FF),
+    onPrimary = Color(0xFF102A59),
+    primaryContainer = Color(0xFF273C70),
+    onPrimaryContainer = Color(0xFFE0E7FF),
     secondary = BrandTealDark,
-    onSecondary = Color(0xFF073B37),
-    secondaryContainer = Color(0xFF164B47),
-    onSecondaryContainer = Color(0xFFC4F1EC),
-    tertiary = Color(0xFFC4B5FD),
+    onSecondary = Color(0xFF063D35),
+    secondaryContainer = Color(0xFF123F39),
+    onSecondaryContainer = Color(0xFFCBF8EF),
+    tertiary = BrandCoralDark,
+    onTertiary = Color(0xFF5B1420),
+    tertiaryContainer = Color(0xFF5F2630),
+    onTertiaryContainer = Color(0xFFFFD9DF),
     background = CanvasDark,
     onBackground = TextPrimaryDark,
     surface = SurfaceDark,
@@ -51,16 +58,17 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = SurfaceSoftDark,
     onSurfaceVariant = TextSecondaryDark,
     outline = BorderDark,
-    outlineVariant = BorderDark,
+    outlineVariant = Color(0xFF243040),
     error = Color(0xFFFFB4AB),
     errorContainer = Color(0xFF5F1D17),
     onErrorContainer = Color(0xFFFFDAD6),
+    scrim = Color.Black,
 )
 
 private val SaveDropShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
 )
 
 @Composable
@@ -73,10 +81,8 @@ fun isSaveDropDarkTheme(mode: ThemeMode): Boolean {
 }
 
 /**
- * The palette changes atomically. The visible transition is handled once at the app root, where
- * the complete interface fades as a single GPU layer. This avoids recomposing every Material
- * component on every animation frame and prevents cards, text and controls from changing at
- * slightly different moments.
+ * La paleta se sustituye de manera atómica. SaveDropApp cubre la pantalla con una única capa
+ * durante el cambio para que toda la interfaz llegue al nuevo tema al mismo tiempo.
  */
 @Composable
 fun SaveDropTheme(

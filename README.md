@@ -1,8 +1,8 @@
-# SaveDrop 2.8.1 · Corrección de Compose
+# SaveDrop 2.9.0 · Azul y turquesa
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-Corrección de una importación de Compose.
+Interfaz plana con una paleta azul y turquesa.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 
@@ -12,7 +12,7 @@ Descarga el código de esta etiqueta, abre la carpeta que contiene `settings.gra
 
 | Android | Valor |
 | --- | --- |
-| `versionName` | `2.8.1` |
-| `versionCode` | `27` |
+| `versionName` | `2.9.0` |
+| `versionCode` | `28` |
 
 El código propio de SaveDrop se distribuye bajo [GPLv3](LICENSE).

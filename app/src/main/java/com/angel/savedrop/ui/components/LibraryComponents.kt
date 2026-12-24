@@ -1,5 +1,6 @@
 package com.angel.savedrop.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
@@ -33,13 +35,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.ui.theme.smoothPress
 
-private val ContentShape = RoundedCornerShape(20.dp)
+private val ContentShape = RoundedCornerShape(24.dp)
 
 @Composable
 internal fun RecentSection(
@@ -47,14 +50,14 @@ internal fun RecentSection(
     onSelect: (RecentVideo) -> Unit,
     onClear: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionTitle("Historial", "Recientes", Modifier.weight(1f))
+            SectionTitle("Biblioteca", "Recientes", Modifier.weight(1f))
             val clearInteraction = remember { MutableInteractionSource() }
-            GlassSurface(
+            Surface(
                 modifier = Modifier
                     .smoothPress(clearInteraction)
                     .semantics { role = Role.Button }
@@ -63,27 +66,21 @@ internal fun RecentSection(
                         indication = LocalIndication.current,
                         onClick = onClear,
                     ),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(0.dp),
-                tint = MaterialTheme.colorScheme.surfaceVariant,
-                elevation = 1.dp,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
                         Icons.Rounded.DeleteOutline,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
                     )
-                    Text(
-                        "Borrar",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    Text("Borrar", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -94,7 +91,7 @@ internal fun RecentSection(
                     RecentRow(item) { onSelect(item) }
                     if (index < history.lastIndex) {
                         HorizontalDivider(
-                            modifier = Modifier.padding(start = 82.dp),
+                            modifier = Modifier.padding(start = 86.dp, end = 16.dp),
                             color = MaterialTheme.colorScheme.outlineVariant,
                         )
                     }
@@ -110,22 +107,22 @@ private fun RecentRow(item: RecentVideo, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .smoothPress(interactionSource, pressedScale = 0.992f)
+            .smoothPress(interactionSource, pressedScale = 0.994f)
             .semantics { role = Role.Button }
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Surface(
             modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(12.dp)),
-            shape = RoundedCornerShape(12.dp),
+                .size(58.dp)
+                .clip(RoundedCornerShape(16.dp)),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -140,13 +137,13 @@ private fun RecentRow(item: RecentVideo, onClick: () -> Unit) {
                     Icon(
                         Icons.Rounded.VideoLibrary,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
         }
 
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = item.authorName,
                 style = MaterialTheme.typography.titleMedium,
@@ -162,44 +159,55 @@ private fun RecentRow(item: RecentVideo, onClick: () -> Unit) {
             )
         }
 
-        Icon(
-            Icons.AutoMirrored.Rounded.ArrowForwardIos,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Surface(
+            modifier = Modifier.size(30.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
 internal fun PrivacyNote() {
-    GlassSurface(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        contentPadding = PaddingValues(0.dp),
-        tint = MaterialTheme.colorScheme.secondaryContainer,
-        elevation = 4.dp,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            Icon(
-                Icons.Rounded.Shield,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Column(Modifier.weight(1f)) {
+            Surface(
+                modifier = Modifier.size(42.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     "Privacidad local",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "El historial se guarda en tu dispositivo. El enlace se consulta con el servicio compatible para obtener el archivo.",
+                    "El historial se queda en tu dispositivo. Solo se consulta el enlace para localizar el archivo.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
         }
@@ -211,7 +219,7 @@ internal fun Footer() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 14.dp),
+            .padding(horizontal = 8.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -231,12 +239,19 @@ internal fun SectionTitle(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            eyebrow,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Text(
+                text = eyebrow,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         Text(title, style = MaterialTheme.typography.headlineMedium)
     }
 }
@@ -244,17 +259,17 @@ internal fun SectionTitle(
 @Composable
 internal fun ContentSurface(
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(20.dp),
+    contentPadding: PaddingValues = PaddingValues(22.dp),
     content: @Composable () -> Unit,
 ) {
-    GlassSurface(
+    Surface(
         modifier = modifier.fillMaxWidth(),
         shape = ContentShape,
-        contentPadding = contentPadding,
-        emphasized = true,
-        elevation = 9.dp,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
     ) {
-        content()
+        Box(Modifier.padding(contentPadding)) { content() }
     }
 }
 
@@ -264,15 +279,14 @@ internal fun InfoCapsule(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    GlassSurface(
+    Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = PaddingValues(0.dp),
-        tint = MaterialTheme.colorScheme.surfaceVariant,
-        elevation = 1.dp,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -280,7 +294,6 @@ internal fun InfoCapsule(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.primary,
             )
             Text(
                 text = text,

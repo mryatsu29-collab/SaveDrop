@@ -102,16 +102,16 @@ internal fun ResultSection(
     val mediaProgress by animateFloatAsState(
         targetValue = if (revealMedia) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 360f,
+            dampingRatio = 0.87f,
+            stiffness = 300f,
         ),
         label = "resultMediaReveal",
     )
     val detailsProgress by animateFloatAsState(
         targetValue = if (revealDetails) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.76f,
-            stiffness = 330f,
+            dampingRatio = 0.88f,
+            stiffness = 285f,
         ),
         label = "resultDetailsReveal",
     )
@@ -119,14 +119,14 @@ internal fun ResultSection(
     val mediaMotion = Modifier.graphicsLayer {
         alpha = mediaProgress.coerceIn(0f, 1f)
         translationY = (1f - mediaProgress) * mediaOffsetPx
-        val scale = 0.955f + (0.045f * mediaProgress)
+        val scale = 0.975f + (0.025f * mediaProgress)
         scaleX = scale
         scaleY = scale
     }
     val detailsMotion = Modifier.graphicsLayer {
         alpha = detailsProgress.coerceIn(0f, 1f)
         translationY = (1f - detailsProgress) * detailsOffsetPx
-        val scale = 0.97f + (0.03f * detailsProgress)
+        val scale = 0.985f + (0.015f * detailsProgress)
         scaleX = scale
         scaleY = scale
     }
@@ -204,8 +204,8 @@ private fun ResultDetails(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier.padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(17.dp),
     ) {
         AuthorRow(video)
         Text(
@@ -389,8 +389,9 @@ private fun DownloadAction(
                     indication = LocalIndication.current,
                     onClick = onClick,
                 ),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             color = container,
+            shadowElevation = if (primary && active) 2.dp else 0.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -462,7 +463,7 @@ private fun SecondaryAction(
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
