@@ -5,7 +5,7 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.os.Bundle
-import android.view.PathInterpolator
+import android.view.animation.PathInterpolator
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
