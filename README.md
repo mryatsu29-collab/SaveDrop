@@ -1,8 +1,8 @@
-# SaveDrop 3.4.0 · Historial con SQLite · Base
+# SaveDrop 3.4.0 · Inicio y tema · V2
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-La edición base incorpora el historial de descargas con consultas en SQLite.
+La segunda variante de 3.4.0 conserva el historial con SQLite y modifica el tema y la pantalla de inicio.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 

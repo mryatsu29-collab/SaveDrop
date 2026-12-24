@@ -11,7 +11,7 @@
 
     <style name="Theme.SaveDrop.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/savedrop_splash</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/logo_mark</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/logo_mark_splash</item>
         <item name="windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
         <item name="windowSplashScreenAnimationDuration">240</item>
         <item name="postSplashScreenTheme">@style/Theme.SaveDrop</item>
