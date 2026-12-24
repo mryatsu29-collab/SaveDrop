@@ -11,13 +11,15 @@ import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.data.TikWmApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SaveDropViewModel(application: Application) : AndroidViewModel(application) {
     private val api = TikWmApi()
@@ -35,23 +37,28 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     fun updateUrl(value: String) {
-        if (_uiState.value.isLoading && value != _uiState.value.url) {
-            analysisJob?.cancel()
-        }
+        val current = _uiState.value
+        if (value == current.url) return
+
+        val cancelledAnalysis = current.isLoading
+        if (cancelledAnalysis) analysisJob?.cancel()
+
         _uiState.update { state ->
             state.copy(
                 url = value,
                 isLoading = false,
-                error = if (state.error.isNotBlank()) "" else state.error,
-                notice = if (state.isLoading) "Análisis cancelado." else state.notice,
+                error = "",
+                notice = if (cancelledAnalysis) "Análisis cancelado." else state.notice,
             )
         }
     }
 
     fun pasteUrl(value: String) {
+        val cleaned = value.trim()
+        if (cleaned == _uiState.value.url) return
         _uiState.update {
             it.copy(
-                url = value,
+                url = cleaned,
                 error = "",
                 notice = "Enlace pegado. Ya puedes analizarlo.",
             )
@@ -77,14 +84,15 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun analyzeVideo() {
-        if (_uiState.value.isLoading) return
-        if (_uiState.value.downloading != null) {
+        val current = _uiState.value
+        if (current.isLoading) return
+        if (current.downloading != null) {
             showError("Espera a que termine la descarga antes de analizar otro enlace.")
             return
         }
 
         val normalizedUrl = try {
-            api.normalizeTikTokUrl(_uiState.value.url)
+            api.normalizeTikTokUrl(current.url)
         } catch (error: IllegalArgumentException) {
             _uiState.update { it.copy(error = error.message.orEmpty(), notice = "") }
             return
@@ -104,7 +112,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         analysisJob = viewModelScope.launch {
             try {
                 val video = api.fetchVideo(normalizedUrl)
-                val history = historyStore.saveVideo(video)
+                val history = withContext(Dispatchers.IO) { historyStore.saveVideo(video) }
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -130,15 +138,16 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun download(mediaType: MediaType) {
-        val video = _uiState.value.video ?: return
-        if (_uiState.value.downloading != null) return
+        val current = _uiState.value
+        val video = current.video ?: return
+        if (current.downloading != null) return
 
         val remoteUrl = when (mediaType) {
             MediaType.VIDEO -> video.videoUrl
             MediaType.AUDIO -> video.audioUrl
         }
         if (remoteUrl.isBlank()) {
-            _uiState.update { it.copy(error = "Ese archivo no está disponible para este video.") }
+            showError("Ese archivo no está disponible para este video.")
             return
         }
 
@@ -157,7 +166,9 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 val suffix = if (mediaType == MediaType.VIDEO) "video" else "audio"
                 val baseName = "savedrop-${sanitize(video.id)}-$suffix"
                 val file = downloader.download(remoteUrl, baseName, mediaType) { progress ->
-                    _uiState.update { it.copy(downloadProgress = progress) }
+                    _uiState.update { state ->
+                        if (state.downloadProgress == progress) state else state.copy(downloadProgress = progress)
+                    }
                 }
                 _uiState.update {
                     it.copy(
@@ -208,11 +219,11 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setThemeMode(mode: ThemeMode) {
+        if (_uiState.value.themeMode == mode) return
         historyStore.saveThemeMode(mode)
         _uiState.update { it.copy(themeMode = mode) }
     }
 
-    /** Kept for compatibility with older UI code; it now toggles only light/dark. */
     fun cycleTheme() {
         val next = when (_uiState.value.themeMode) {
             ThemeMode.DARK -> ThemeMode.LIGHT
@@ -222,11 +233,17 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun showError(message: String) {
-        _uiState.update { it.copy(error = message, notice = "") }
+        _uiState.update { state ->
+            if (state.error == message && state.notice.isBlank()) state
+            else state.copy(error = message, notice = "")
+        }
     }
 
     fun showNotice(message: String) {
-        _uiState.update { it.copy(error = "", notice = message) }
+        _uiState.update { state ->
+            if (state.notice == message && state.error.isBlank()) state
+            else state.copy(error = "", notice = message)
+        }
     }
 
     override fun onCleared() {
@@ -236,6 +253,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun sanitize(value: String): String {
-        return value.replace(Regex("[^a-zA-Z0-9_-]"), "").take(64).ifBlank { "media" }
+        return INVALID_FILE_CHARACTERS.replace(value, "").take(64).ifBlank { "media" }
+    }
+
+    private companion object {
+        val INVALID_FILE_CHARACTERS = Regex("[^a-zA-Z0-9_-]")
     }
 }

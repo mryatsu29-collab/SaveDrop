@@ -1,6 +1,8 @@
 package com.angel.savedrop.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +37,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,16 +57,19 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
+import com.angel.savedrop.ui.theme.MotionFast
+import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.smoothPress
 
 @Composable
 internal fun ResultSection(
     video: VideoData,
-    state: AppUiState,
+    downloading: MediaType?,
+    downloadProgress: Int?,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     onCopyLink: () -> Unit,
@@ -76,7 +90,8 @@ internal fun ResultSection(
                         )
                         ResultDetails(
                             video = video,
-                            state = state,
+                            downloading = downloading,
+                            downloadProgress = downloadProgress,
                             onDownloadVideo = onDownloadVideo,
                             onDownloadAudio = onDownloadAudio,
                             onCopyLink = onCopyLink,
@@ -95,7 +110,8 @@ internal fun ResultSection(
                         )
                         ResultDetails(
                             video = video,
-                            state = state,
+                            downloading = downloading,
+                            downloadProgress = downloadProgress,
                             onDownloadVideo = onDownloadVideo,
                             onDownloadAudio = onDownloadAudio,
                             onCopyLink = onCopyLink,
@@ -112,7 +128,8 @@ internal fun ResultSection(
 @Composable
 private fun ResultDetails(
     video: VideoData,
-    state: AppUiState,
+    downloading: MediaType?,
+    downloadProgress: Int?,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     onCopyLink: () -> Unit,
@@ -152,9 +169,9 @@ private fun ResultDetails(
             title = "Guardar video",
             subtitle = "Mejor calidad disponible",
             icon = Icons.Rounded.Download,
-            isLoading = state.downloading == MediaType.VIDEO,
-            progress = state.downloadProgress,
-            enabled = video.videoUrl.isNotBlank() && state.downloading == null,
+            isLoading = downloading == MediaType.VIDEO,
+            progress = downloadProgress,
+            enabled = video.videoUrl.isNotBlank() && downloading == null,
             primary = true,
             onClick = onDownloadVideo,
         )
@@ -163,9 +180,9 @@ private fun ResultDetails(
             title = "Guardar audio",
             subtitle = "Solo la pista de audio",
             icon = Icons.Rounded.MusicNote,
-            isLoading = state.downloading == MediaType.AUDIO,
-            progress = state.downloadProgress,
-            enabled = video.audioUrl.isNotBlank() && state.downloading == null,
+            isLoading = downloading == MediaType.AUDIO,
+            progress = downloadProgress,
+            enabled = video.audioUrl.isNotBlank() && downloading == null,
             primary = false,
             onClick = onDownloadAudio,
         )
@@ -274,23 +291,32 @@ private fun DownloadAction(
     onClick: () -> Unit,
 ) {
     val active = enabled || isLoading
-    val container = when {
+    val targetContainer = when {
         !active -> MaterialTheme.colorScheme.surfaceVariant
         primary -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.secondaryContainer
     }
-    val contentColor = when {
+    val targetContentColor = when {
         !active -> MaterialTheme.colorScheme.onSurfaceVariant
         primary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
+    val container by animateColorAsState(targetContainer, tween(MotionMedium), label = "downloadContainer")
+    val contentColor by animateColorAsState(targetContentColor, tween(MotionMedium), label = "downloadContent")
+    val interactionSource = remember { MutableInteractionSource() }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .smoothPress(interactionSource)
                 .semantics { role = Role.Button }
-                .clickable(enabled = enabled, onClick = onClick),
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = onClick,
+                ),
             shape = RoundedCornerShape(14.dp),
             color = container,
         ) {
@@ -299,14 +325,20 @@ private fun DownloadAction(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = contentColor,
-                        strokeWidth = 2.4.dp,
-                    )
-                } else {
-                    Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
+                AnimatedContent(
+                    targetState = isLoading,
+                    transitionSpec = { fadeIn(tween(MotionFast)) togetherWith fadeOut(tween(MotionFast)) },
+                    label = "downloadIcon",
+                ) { loading ->
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = contentColor,
+                            strokeWidth = 2.4.dp,
+                        )
+                    } else {
+                        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
+                    }
                 }
 
                 Column(Modifier.weight(1f)) {
@@ -321,8 +353,13 @@ private fun DownloadAction(
         }
 
         if (isLoading && progress != null) {
+            val animatedProgress by animateFloatAsState(
+                targetValue = progress / 100f,
+                animationSpec = tween(MotionMedium),
+                label = "downloadProgress",
+            )
             LinearProgressIndicator(
-                progress = { progress / 100f },
+                progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
@@ -339,10 +376,16 @@ private fun SecondaryAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier
+            .smoothPress(interactionSource)
             .semantics { role = Role.Button }
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
         shape = RoundedCornerShape(13.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {

@@ -1,13 +1,20 @@
 package com.angel.savedrop
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.os.Bundle
+import android.view.PathInterpolator
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.angel.savedrop.ui.SaveDropApp
@@ -19,14 +26,50 @@ class MainActivity : ComponentActivity() {
     private val saveDropViewModel: SaveDropViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+
+        splashScreen.setOnExitAnimationListener { provider ->
+            val splashView = provider.view
+            val iconView = provider.iconView
+            val riseDistance = 10f * resources.displayMetrics.density
+            val easing = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+            var removed = false
+            fun removeSplash() {
+                if (!removed) {
+                    removed = true
+                    provider.remove()
+                }
+            }
+
+            val animation = AnimatorSet().apply {
+                playTogether(
+                    ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f),
+                    ObjectAnimator.ofFloat(iconView, View.SCALE_X, 1f, 1.07f),
+                    ObjectAnimator.ofFloat(iconView, View.SCALE_Y, 1f, 1.07f),
+                    ObjectAnimator.ofFloat(iconView, View.TRANSLATION_Y, 0f, -riseDistance),
+                )
+                duration = SPLASH_EXIT_DURATION_MS
+                interpolator = easing
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        removeSplash()
+                    }
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        removeSplash()
+                    }
+                })
+            }
+            animation.start()
+        }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isNavigationBarContrastEnforced = false
 
         setContent {
-            val state = saveDropViewModel.uiState.collectAsStateWithLifecycle().value
+            val state by saveDropViewModel.uiState.collectAsStateWithLifecycle()
             val isDark = isSaveDropDarkTheme(state.themeMode)
 
             SaveDropTheme(mode = state.themeMode) {
@@ -48,5 +91,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private companion object {
+        const val SPLASH_EXIT_DURATION_MS = 300L
     }
 }

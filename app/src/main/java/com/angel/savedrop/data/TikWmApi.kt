@@ -29,7 +29,7 @@ class TikWmApi : VideoMetadataSource {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.9",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0",
             )
 
             val status = connection.responseCode
@@ -106,7 +106,7 @@ class TikWmApi : VideoMetadataSource {
             throw IllegalArgumentException("Pega un enlace de TikTok para continuar.")
         }
 
-        val match = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(trimmed)?.value ?: trimmed
+        val match = URL_PATTERN.find(trimmed)?.value ?: trimmed
         val cleaned = match.trimEnd(')', ',', '.', ';', '!', '?')
         val candidate = if (cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)) {
             cleaned
@@ -159,6 +159,7 @@ class TikWmApi : VideoMetadataSource {
     }
 
     private companion object {
+        val URL_PATTERN = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
     }
 }

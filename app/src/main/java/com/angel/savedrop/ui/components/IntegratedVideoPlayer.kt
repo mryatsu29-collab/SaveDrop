@@ -8,6 +8,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -88,6 +91,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -95,7 +99,10 @@ import androidx.media3.ui.PlayerView
 import com.angel.savedrop.R
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.compactNumber
+import com.angel.savedrop.ui.theme.MotionFast
+import com.angel.savedrop.ui.theme.MotionMedium
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 private val PlayerChrome = Color(0xE8172033)
 private val PlayerStage = Color(0xFF0B0F16)
@@ -235,22 +242,34 @@ private fun ActiveVideoPlayer(
     val context = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
     val hostView = LocalView.current
+    val fallbackDurationMs = video.durationSeconds.coerceAtLeast(0) * 1_000L
 
     val player = remember(video.id, video.videoUrl) {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.9")
-            .setConnectTimeoutMs(20_000)
-            .setReadTimeoutMs(60_000)
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0")
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(45_000)
             .setAllowCrossProtocolRedirects(false)
 
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
             .setDataSourceFactory(httpDataSourceFactory)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                PLAYER_MIN_BUFFER_MS,
+                PLAYER_MAX_BUFFER_MS,
+                PLAYER_START_BUFFER_MS,
+                PLAYER_REBUFFER_MS,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
 
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(video.videoUrl))
+                setHandleAudioBecomingNoisy(true)
                 playWhenReady = true
                 prepare()
             }
@@ -258,35 +277,35 @@ private fun ActiveVideoPlayer(
 
     var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
     var isPlaying by remember(player) { mutableStateOf(player.isPlaying) }
-    var isMuted by remember(player) { mutableStateOf(player.volume == 0f) }
+    var isMuted by remember(player) { mutableStateOf(player.volume <= 0f) }
     var error by remember(player) { mutableStateOf<PlaybackException?>(null) }
-    var positionMs by remember(player) { mutableLongStateOf(0L) }
-    var durationMs by remember(player) {
-        mutableLongStateOf((video.durationSeconds.coerceAtLeast(0) * 1_000L))
-    }
-    var seeking by remember(player) { mutableStateOf(false) }
     var controlsVisible by remember(player) { mutableStateOf(true) }
+    var controlsLocked by remember(player) { mutableStateOf(false) }
+    var interactionToken by remember(player) { mutableIntStateOf(0) }
     var fullscreen by rememberSaveable(video.id) { mutableStateOf(false) }
+
+    val showControls: () -> Unit = {
+        controlsVisible = true
+        interactionToken++
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = state
-                if (state == Player.STATE_READY) {
-                    val knownDuration = player.duration
-                    if (knownDuration != C.TIME_UNSET && knownDuration > 0) {
-                        durationMs = knownDuration
-                    }
-                }
             }
 
             override fun onIsPlayingChanged(value: Boolean) {
                 isPlaying = value
             }
 
+            override fun onVolumeChanged(volume: Float) {
+                isMuted = volume <= 0f
+            }
+
             override fun onPlayerError(playerError: PlaybackException) {
                 error = playerError
-                controlsVisible = true
+                showControls()
             }
         }
         player.addListener(listener)
@@ -310,27 +329,16 @@ private fun ActiveVideoPlayer(
         onDispose { hostView.keepScreenOn = false }
     }
 
-    LaunchedEffect(player, isPlaying, playbackState) {
-        while (true) {
-            if (!seeking) positionMs = player.currentPosition.coerceAtLeast(0L)
-            val knownDuration = player.duration
-            if (knownDuration != C.TIME_UNSET && knownDuration > 0) {
-                durationMs = knownDuration
-            }
-            delay(if (isPlaying) 250L else 500L)
-        }
-    }
-
-    LaunchedEffect(isPlaying, controlsVisible, seeking) {
-        if (isPlaying && controlsVisible && !seeking) {
-            delay(2_800L)
+    LaunchedEffect(isPlaying, controlsVisible, controlsLocked, interactionToken) {
+        if (isPlaying && controlsVisible && !controlsLocked) {
+            delay(CONTROLS_HIDE_DELAY_MS)
             controlsVisible = false
         }
     }
 
-    val togglePlayback = {
+    val togglePlayback: () -> Unit = {
         error = null
-        controlsVisible = true
+        showControls()
         when {
             playbackState == Player.STATE_ENDED -> {
                 player.seekTo(0L)
@@ -341,58 +349,42 @@ private fun ActiveVideoPlayer(
         }
     }
 
-    val retry = {
+    val retry: () -> Unit = {
         error = null
-        positionMs = 0L
         player.seekTo(0L)
         player.prepare()
         player.playWhenReady = true
+        showControls()
     }
 
-    val setMuted: () -> Unit = {
-        val nextMuted = !isMuted
-        isMuted = nextMuted
-        player.volume = if (nextMuted) 0f else 1f
-        controlsVisible = true
+    val toggleMuted: () -> Unit = {
+        player.volume = if (isMuted) 1f else 0f
+        showControls()
     }
 
     val playerContent: @Composable (Modifier, Boolean) -> Unit = { contentModifier, inFullscreen ->
         PlayerCanvas(
             player = player,
             title = video.title,
+            fallbackDurationMs = fallbackDurationMs,
             playbackState = playbackState,
             isPlaying = isPlaying,
             isMuted = isMuted,
             error = error,
-            positionMs = positionMs,
-            durationMs = durationMs,
-            seeking = seeking,
             controlsVisible = controlsVisible,
             inFullscreen = inFullscreen,
-            onToggleControls = { controlsVisible = !controlsVisible },
+            onToggleControls = {
+                if (controlsVisible) controlsVisible = false else showControls()
+            },
             onTogglePlayback = togglePlayback,
             onRetry = retry,
-            onSeekBack = {
-                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
-                controlsVisible = true
+            onToggleMute = toggleMuted,
+            onToggleFullscreen = {
+                fullscreen = !fullscreen
+                showControls()
             },
-            onSeekForward = {
-                val maxPosition = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(maxPosition))
-                controlsVisible = true
-            },
-            onSeekStart = {
-                seeking = true
-                controlsVisible = true
-            },
-            onSeekChange = { positionMs = it },
-            onSeekFinished = {
-                player.seekTo(positionMs)
-                seeking = false
-                controlsVisible = true
-            },
-            onToggleMute = setMuted,
-            onToggleFullscreen = { fullscreen = !fullscreen },
+            onInteraction = showControls,
+            onSeekingChanged = { controlsLocked = it },
             modifier = contentModifier,
         )
     }
@@ -405,7 +397,11 @@ private fun ActiveVideoPlayer(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Image(
+                    painter = painterResource(R.drawable.logo_mark),
+                    contentDescription = null,
+                    modifier = Modifier.size(72.dp),
+                )
             }
         }
     }
@@ -435,33 +431,26 @@ private fun ActiveVideoPlayer(
 private fun PlayerCanvas(
     player: ExoPlayer,
     title: String,
+    fallbackDurationMs: Long,
     playbackState: Int,
     isPlaying: Boolean,
     isMuted: Boolean,
     error: PlaybackException?,
-    positionMs: Long,
-    durationMs: Long,
-    seeking: Boolean,
     controlsVisible: Boolean,
     inFullscreen: Boolean,
     onToggleControls: () -> Unit,
     onTogglePlayback: () -> Unit,
     onRetry: () -> Unit,
-    onSeekBack: () -> Unit,
-    onSeekForward: () -> Unit,
-    onSeekStart: () -> Unit,
-    onSeekChange: (Long) -> Unit,
-    onSeekFinished: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    onInteraction: () -> Unit,
+    onSeekingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val controlsAreVisible = controlsVisible || !isPlaying || error != null || playbackState == Player.STATE_BUFFERING
     val interactionSource = remember { MutableInteractionSource() }
 
-    Box(
-        modifier = modifier.background(PlayerStage),
-    ) {
+    Box(modifier = modifier.background(PlayerStage)) {
         AndroidView(
             factory = { viewContext ->
                 PlayerView(viewContext).apply {
@@ -479,7 +468,7 @@ private fun PlayerCanvas(
             modifier = Modifier.fillMaxSize(),
             onReset = { it.player = null },
             onRelease = { it.player = null },
-            update = { it.player = player },
+            update = { view -> if (view.player !== player) view.player = player },
         )
 
         Box(
@@ -494,8 +483,8 @@ private fun PlayerCanvas(
 
         AnimatedVisibility(
             visible = controlsAreVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(MotionFast)),
+            exit = fadeOut(tween(MotionMedium)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -604,20 +593,16 @@ private fun PlayerCanvas(
 
                 if (error == null) {
                     PlayerControls(
+                        player = player,
+                        fallbackDurationMs = fallbackDurationMs,
                         isPlaying = isPlaying,
                         isMuted = isMuted,
                         inFullscreen = inFullscreen,
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        seeking = seeking,
                         onTogglePlayback = onTogglePlayback,
-                        onSeekBack = onSeekBack,
-                        onSeekForward = onSeekForward,
-                        onSeekStart = onSeekStart,
-                        onSeekChange = onSeekChange,
-                        onSeekFinished = onSeekFinished,
                         onToggleMute = onToggleMute,
                         onToggleFullscreen = onToggleFullscreen,
+                        onInteraction = onInteraction,
+                        onSeekingChanged = onSeekingChanged,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -631,24 +616,45 @@ private fun PlayerCanvas(
 
 @Composable
 private fun PlayerControls(
+    player: ExoPlayer,
+    fallbackDurationMs: Long,
     isPlaying: Boolean,
     isMuted: Boolean,
     inFullscreen: Boolean,
-    positionMs: Long,
-    durationMs: Long,
-    seeking: Boolean,
     onTogglePlayback: () -> Unit,
-    onSeekBack: () -> Unit,
-    onSeekForward: () -> Unit,
-    onSeekStart: () -> Unit,
-    onSeekChange: (Long) -> Unit,
-    onSeekFinished: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    onInteraction: () -> Unit,
+    onSeekingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var positionMs by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
+    var durationMs by remember(player, fallbackDurationMs) { mutableLongStateOf(fallbackDurationMs) }
+    var seeking by remember(player) { mutableStateOf(false) }
+
+    DisposableEffect(player) {
+        onDispose { onSeekingChanged(false) }
+    }
+
+    LaunchedEffect(player, isPlaying, seeking) {
+        while (isActive) {
+            if (!seeking) positionMs = player.currentPosition.coerceAtLeast(0L)
+            val knownDuration = player.duration
+            if (knownDuration != C.TIME_UNSET && knownDuration > 0L) durationMs = knownDuration
+            delay(if (isPlaying) PLAYER_PROGRESS_INTERVAL_MS else PLAYER_IDLE_PROGRESS_INTERVAL_MS)
+        }
+    }
+
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val safePosition = positionMs.coerceIn(0L, safeDuration)
+    val targetPosition = positionMs.coerceIn(0L, safeDuration).toFloat()
+    val displayedPosition by animateFloatAsState(
+        targetValue = targetPosition,
+        animationSpec = tween(
+            durationMillis = if (seeking) 0 else PLAYER_PROGRESS_ANIMATION_MS,
+            easing = LinearEasing,
+        ),
+        label = "playerProgress",
+    )
 
     Surface(
         modifier = modifier,
@@ -660,12 +666,21 @@ private fun PlayerControls(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Slider(
-                value = safePosition.toFloat(),
+                value = displayedPosition.coerceIn(0f, safeDuration.toFloat()),
                 onValueChange = {
-                    if (!seeking) onSeekStart()
-                    onSeekChange(it.toLong())
+                    if (!seeking) {
+                        seeking = true
+                        onSeekingChanged(true)
+                        onInteraction()
+                    }
+                    positionMs = it.toLong()
                 },
-                onValueChangeFinished = onSeekFinished,
+                onValueChangeFinished = {
+                    player.seekTo(positionMs)
+                    seeking = false
+                    onSeekingChanged(false)
+                    onInteraction()
+                },
                 valueRange = 0f..safeDuration.toFloat(),
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
@@ -679,7 +694,7 @@ private fun PlayerControls(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    formatPlayerTime(safePosition),
+                    formatPlayerTime(displayedPosition.toLong()),
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -696,7 +711,14 @@ private fun PlayerControls(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                IconButton(onClick = onSeekBack) {
+                IconButton(
+                    onClick = {
+                        val next = (player.currentPosition - SEEK_INCREMENT_MS).coerceAtLeast(0L)
+                        player.seekTo(next)
+                        positionMs = next
+                        onInteraction()
+                    },
+                ) {
                     Icon(
                         Icons.Rounded.Replay10,
                         contentDescription = "Retroceder 10 segundos",
@@ -715,7 +737,15 @@ private fun PlayerControls(
                         contentDescription = if (isPlaying) "Pausar" else "Reproducir",
                     )
                 }
-                IconButton(onClick = onSeekForward) {
+                IconButton(
+                    onClick = {
+                        val maxPosition = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+                        val next = (player.currentPosition + SEEK_INCREMENT_MS).coerceAtMost(maxPosition)
+                        player.seekTo(next)
+                        positionMs = next
+                        onInteraction()
+                    },
+                ) {
                     Icon(
                         Icons.Rounded.Forward10,
                         contentDescription = "Avanzar 10 segundos",
@@ -774,6 +804,17 @@ private fun PlayerStat(icon: androidx.compose.ui.graphics.vector.ImageVector, va
         Text(value, color = Color.White, style = MaterialTheme.typography.labelMedium)
     }
 }
+
+
+private const val PLAYER_MIN_BUFFER_MS = 4_000
+private const val PLAYER_MAX_BUFFER_MS = 30_000
+private const val PLAYER_START_BUFFER_MS = 900
+private const val PLAYER_REBUFFER_MS = 1_500
+private const val CONTROLS_HIDE_DELAY_MS = 2_800L
+private const val PLAYER_PROGRESS_INTERVAL_MS = 500L
+private const val PLAYER_IDLE_PROGRESS_INTERVAL_MS = 1_000L
+private const val PLAYER_PROGRESS_ANIMATION_MS = 460
+private const val SEEK_INCREMENT_MS = 10_000L
 
 private fun formatPlayerTime(milliseconds: Long): String {
     if (milliseconds <= 0L) return "0:00"

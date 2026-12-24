@@ -2,6 +2,6 @@
     <color name="savedrop_blue">#2563EB</color>
     <color name="savedrop_surface">#FFFFFF</color>
     <color name="savedrop_background">#F5F7FA</color>
-    <color name="savedrop_splash">#F5F7FA</color>
-    <color name="savedrop_splash_dark">#0D1117</color>
+    <color name="savedrop_splash">#F2F6FF</color>
+    <color name="savedrop_splash_dark">#0B1220</color>
 </resources>

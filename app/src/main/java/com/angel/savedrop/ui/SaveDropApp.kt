@@ -1,8 +1,20 @@
 package com.angel.savedrop.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +62,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -65,14 +81,21 @@ import androidx.compose.ui.unit.dp
 import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
+import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
+import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.ContentSurface
 import com.angel.savedrop.ui.components.Footer
 import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
 import com.angel.savedrop.ui.components.RecentSection
 import com.angel.savedrop.ui.components.ResultSection
+import com.angel.savedrop.ui.theme.MotionFast
+import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.MotionSlow
 import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
+import com.angel.savedrop.ui.theme.smoothPress
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,17 +107,43 @@ fun SaveDropApp(
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
 
-    val pasteFromClipboard: () -> Unit = {
-        val clipboardText = readClipboard(context)
-        if (clipboardText.isNullOrBlank()) {
-            viewModel.showError("El portapapeles está vacío o Android no permitió leerlo.")
-        } else {
-            viewModel.pasteUrl(clipboardText)
+    val onUrlChange = remember(viewModel) { { value: String -> viewModel.updateUrl(value) } }
+    val onClear = remember(viewModel) { { viewModel.clearUrl() } }
+    val onAnalyze = remember(viewModel) { { viewModel.analyzeVideo() } }
+    val onDownloadVideo = remember(viewModel) { { viewModel.download(MediaType.VIDEO) } }
+    val onDownloadAudio = remember(viewModel) { { viewModel.download(MediaType.AUDIO) } }
+    val onSelectRecent = remember(viewModel) { { item: RecentVideo -> viewModel.selectRecent(item) } }
+    val onClearHistory = remember(viewModel) { { viewModel.clearHistory() } }
+    val onToggleTheme = remember(viewModel, isDark) {
+        { viewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK) }
+    }
+    val onShareApp = remember(context) {
+        {
+            shareText(
+                context = context,
+                subject = "SaveDrop",
+                text = "SaveDrop — guarda videos y audio directamente en tu teléfono.",
+            )
+        }
+    }
+    val onPaste = remember(context, viewModel) {
+        {
+            val clipboardText = readClipboard(context)
+            if (clipboardText.isNullOrBlank()) {
+                viewModel.showError("El portapapeles está vacío o Android no permitió leerlo.")
+            } else {
+                viewModel.pasteUrl(clipboardText)
+            }
         }
     }
 
+    val hasFeedback = state.error.isNotBlank() || state.notice.isNotBlank()
     LaunchedEffect(state.video?.id) {
-        if (state.video != null) listState.animateScrollToItem(3)
+        if (state.video != null) {
+            delay(70L)
+            val resultIndex = RESULT_ITEM_BASE_INDEX + if (hasFeedback) 1 else 0
+            listState.animateScrollToItem(resultIndex)
+        }
     }
 
     Scaffold(
@@ -127,28 +176,23 @@ fun SaveDropApp(
                     }
                 },
                 actions = {
-                    FilledTonalIconButton(
-                        onClick = {
-                            viewModel.setThemeMode(
-                                if (isDark) ThemeMode.LIGHT else ThemeMode.DARK,
+                    FilledTonalIconButton(onClick = onToggleTheme) {
+                        AnimatedContent(
+                            targetState = isDark,
+                            transitionSpec = {
+                                (fadeIn(tween(MotionFast)) + scaleIn(initialScale = 0.82f)) togetherWith
+                                    (fadeOut(tween(MotionFast)) + scaleOut(targetScale = 0.82f))
+                            },
+                            label = "themeIcon",
+                        ) { dark ->
+                            Icon(
+                                imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
                             )
-                        },
-                    ) {
-                        Icon(
-                            imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = if (isDark) "Usar tema claro" else "Usar tema oscuro",
-                        )
+                        }
                     }
                     Spacer(Modifier.width(4.dp))
-                    FilledTonalIconButton(
-                        onClick = {
-                            shareText(
-                                context = context,
-                                subject = "SaveDrop",
-                                text = "SaveDrop — guarda videos y audio directamente en tu teléfono.",
-                            )
-                        },
-                    ) {
+                    FilledTonalIconButton(onClick = onShareApp) {
                         Icon(Icons.Rounded.Share, contentDescription = "Compartir SaveDrop")
                     }
                     Spacer(Modifier.width(8.dp))
@@ -180,56 +224,117 @@ fun SaveDropApp(
                 ),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                item { Hero() }
+                item(key = "hero", contentType = "static") { Hero() }
 
-                item {
+                item(key = "search", contentType = "search") {
                     SearchPanel(
-                        state = state,
-                        onUrlChange = viewModel::updateUrl,
-                        onClear = viewModel::clearUrl,
-                        onPaste = pasteFromClipboard,
-                        onAnalyze = viewModel::analyzeVideo,
+                        url = state.url,
+                        isLoading = state.isLoading,
+                        hasError = state.error.isNotBlank(),
+                        isDownloading = state.downloading != null,
+                        onUrlChange = onUrlChange,
+                        onClear = onClear,
+                        onPaste = onPaste,
+                        onAnalyze = onAnalyze,
                     )
                 }
 
-                item {
-                    FeedbackMessage(error = state.error, notice = state.notice)
+                if (hasFeedback) {
+                    item(key = "feedback", contentType = "feedback") {
+                        SmoothAppear(appearanceKey = if (state.error.isNotBlank()) "error" else "notice") {
+                            FeedbackMessage(error = state.error, notice = state.notice)
+                        }
+                    }
                 }
 
                 state.video?.let { video ->
-                    item {
-                        ResultSection(
-                            video = video,
-                            state = state,
-                            onDownloadVideo = { viewModel.download(MediaType.VIDEO) },
-                            onDownloadAudio = { viewModel.download(MediaType.AUDIO) },
-                            onCopyLink = {
-                                copyToClipboard(context, video.sourceUrl)
-                                viewModel.showNotice("Enlace original copiado.")
-                            },
-                            onOpenOriginal = { openUrl(context, video.sourceUrl, viewModel) },
-                            onShareFile = state.lastDownloadedFile?.let { file ->
-                                { shareDownloadedFile(context, file, viewModel) }
-                            },
-                        )
+                    item(key = "result-${video.id}", contentType = "result") {
+                        SmoothAppear(appearanceKey = video.id) {
+                            ResultSectionHost(
+                                video = video,
+                                downloading = state.downloading,
+                                downloadProgress = state.downloadProgress,
+                                onDownloadVideo = onDownloadVideo,
+                                onDownloadAudio = onDownloadAudio,
+                                lastDownloadedFile = state.lastDownloadedFile,
+                                viewModel = viewModel,
+                            )
+                        }
                     }
                 }
 
                 if (state.history.isNotEmpty()) {
-                    item {
-                        RecentSection(
-                            history = state.history,
-                            onSelect = viewModel::selectRecent,
-                            onClear = viewModel::clearHistory,
-                        )
+                    item(key = "history", contentType = "history") {
+                        SmoothAppear(appearanceKey = "history") {
+                            RecentSection(
+                                history = state.history,
+                                onSelect = onSelectRecent,
+                                onClear = onClearHistory,
+                            )
+                        }
                     }
                 }
 
-                item { PrivacyNote() }
-                item { Footer() }
+                item(key = "privacy", contentType = "static") { PrivacyNote() }
+                item(key = "footer", contentType = "static") { Footer() }
             }
         }
     }
+}
+
+@Composable
+private fun SmoothAppear(
+    appearanceKey: Any?,
+    content: @Composable () -> Unit,
+) {
+    var visible by remember(appearanceKey) { mutableStateOf(false) }
+    LaunchedEffect(appearanceKey) { visible = true }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(MotionMedium)) + expandVertically(tween(MotionSlow), expandFrom = Alignment.Top),
+        exit = fadeOut(tween(MotionFast)) + shrinkVertically(tween(MotionMedium), shrinkTowards = Alignment.Top),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun ResultSectionHost(
+    video: VideoData,
+    downloading: MediaType?,
+    downloadProgress: Int?,
+    onDownloadVideo: () -> Unit,
+    onDownloadAudio: () -> Unit,
+    lastDownloadedFile: com.angel.savedrop.data.DownloadedFile?,
+    viewModel: SaveDropViewModel,
+) {
+    val context = LocalContext.current
+    val onCopyLink = remember(context, video.sourceUrl, viewModel) {
+        {
+            copyToClipboard(context, video.sourceUrl)
+            viewModel.showNotice("Enlace original copiado.")
+        }
+    }
+    val onOpenOriginal = remember(context, video.sourceUrl, viewModel) {
+        { openUrl(context, video.sourceUrl, viewModel) }
+    }
+    val onShareFile: (() -> Unit)? = remember(context, lastDownloadedFile, viewModel) {
+        lastDownloadedFile?.let { file ->
+            { shareDownloadedFile(context, file, viewModel) }
+        }
+    }
+
+    ResultSection(
+        video = video,
+        downloading = downloading,
+        downloadProgress = downloadProgress,
+        onDownloadVideo = onDownloadVideo,
+        onDownloadAudio = onDownloadAudio,
+        onCopyLink = onCopyLink,
+        onOpenOriginal = onOpenOriginal,
+        onShareFile = onShareFile,
+    )
 }
 
 @Composable
@@ -254,12 +359,17 @@ private fun Hero() {
 
 @Composable
 private fun SearchPanel(
-    state: AppUiState,
+    url: String,
+    isLoading: Boolean,
+    hasError: Boolean,
+    isDownloading: Boolean,
     onUrlChange: (String) -> Unit,
     onClear: () -> Unit,
     onPaste: () -> Unit,
     onAnalyze: () -> Unit,
 ) {
+    val analyzeInteraction = remember { MutableInteractionSource() }
+
     ContentSurface {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -272,26 +382,30 @@ private fun SearchPanel(
             }
 
             OutlinedTextField(
-                value = state.url,
+                value = url,
                 onValueChange = onUrlChange,
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { contentDescription = "Enlace de TikTok" },
-                enabled = !state.isLoading,
+                enabled = !isLoading,
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 placeholder = { Text("https://www.tiktok.com/…") },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Link, contentDescription = null)
-                },
+                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                 trailingIcon = {
-                    if (state.url.isBlank()) {
-                        IconButton(onClick = onPaste) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar enlace")
-                        }
-                    } else {
-                        IconButton(onClick = onClear) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Borrar enlace")
+                    AnimatedContent(
+                        targetState = url.isBlank(),
+                        transitionSpec = { fadeIn(tween(MotionFast)) togetherWith fadeOut(tween(MotionFast)) },
+                        label = "urlAction",
+                    ) { isBlank ->
+                        if (isBlank) {
+                            IconButton(onClick = onPaste) {
+                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar enlace")
+                            }
+                        } else {
+                            IconButton(onClick = onClear) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Borrar enlace")
+                            }
                         }
                     }
                 },
@@ -300,7 +414,7 @@ private fun SearchPanel(
                     imeAction = ImeAction.Search,
                 ),
                 keyboardActions = KeyboardActions(onSearch = { onAnalyze() }),
-                isError = state.error.isNotBlank(),
+                isError = hasError,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -310,39 +424,52 @@ private fun SearchPanel(
 
             Button(
                 onClick = onAnalyze,
-                enabled = state.url.isNotBlank() && !state.isLoading && state.downloading == null,
+                enabled = url.isNotBlank() && !isLoading && !isDownloading,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
+                    .height(52.dp)
+                    .smoothPress(analyzeInteraction),
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp),
+                interactionSource = analyzeInteraction,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    disabledContainerColor = if (state.isLoading) {
+                    disabledContainerColor = if (isLoading) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     },
-                    disabledContentColor = if (state.isLoading) {
+                    disabledContentColor = if (isLoading) {
                         MaterialTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 ),
             ) {
-                if (state.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.4.dp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("Analizando…")
-                } else {
-                    Icon(Icons.Rounded.Search, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Analizar video")
+                AnimatedContent(
+                    targetState = isLoading,
+                    transitionSpec = {
+                        (fadeIn(tween(MotionFast)) + scaleIn(initialScale = 0.94f)) togetherWith
+                            (fadeOut(tween(MotionFast)) + scaleOut(targetScale = 0.94f))
+                    },
+                    label = "analyzeButton",
+                ) { loading ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.4.dp,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("Analizando…")
+                        } else {
+                            Icon(Icons.Rounded.Search, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Analizar video")
+                        }
+                    }
                 }
             }
 
@@ -359,45 +486,53 @@ private fun SearchPanel(
 
 @Composable
 private fun FeedbackMessage(error: String, notice: String) {
-    AnimatedVisibility(visible = error.isNotBlank() || notice.isNotBlank()) {
-        val isError = error.isNotBlank()
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            shape = RoundedCornerShape(16.dp),
-            color = if (isError) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            },
+    val isError = error.isNotBlank()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(16.dp),
+        color = if (isError) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
-            ) {
+            AnimatedContent(
+                targetState = isError,
+                transitionSpec = { fadeIn(tween(MotionFast)) togetherWith fadeOut(tween(MotionFast)) },
+                label = "feedbackIcon",
+            ) { errorState ->
                 Icon(
-                    imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                    imageVector = if (errorState) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = if (isError) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
+                    tint = if (errorState) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(21.dp),
                 )
-                Text(
-                    text = if (isError) error else notice,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isError) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    },
-                )
             }
+            Text(
+                text = if (isError) error else notice,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isError) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+            )
         }
     }
 }
+
+private const val RESULT_ITEM_BASE_INDEX = 2

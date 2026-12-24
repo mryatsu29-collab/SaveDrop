@@ -1,7 +1,9 @@
 package com.angel.savedrop.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.angel.savedrop.data.RecentVideo
+import com.angel.savedrop.ui.theme.smoothPress
 
 private val ContentShape = RoundedCornerShape(20.dp)
 
@@ -50,10 +54,16 @@ internal fun RecentSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionTitle("Historial", "Recientes", Modifier.weight(1f))
+            val clearInteraction = remember { MutableInteractionSource() }
             Surface(
                 modifier = Modifier
+                    .smoothPress(clearInteraction)
                     .semantics { role = Role.Button }
-                    .clickable(onClick = onClear),
+                    .clickable(
+                        interactionSource = clearInteraction,
+                        indication = LocalIndication.current,
+                        onClick = onClear,
+                    ),
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
             ) {
@@ -95,11 +105,17 @@ internal fun RecentSection(
 
 @Composable
 private fun RecentRow(item: RecentVideo, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .smoothPress(interactionSource, pressedScale = 0.992f)
             .semantics { role = Role.Button }
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

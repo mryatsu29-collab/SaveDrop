@@ -1,8 +1,8 @@
-# SaveDrop 1.9.0 · Reproductor integrado
+# SaveDrop 2.0.0 · Inicio y rendimiento
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-Reproductor de video integrado.
+Ajustes de rendimiento y de la pantalla de inicio.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 
@@ -12,7 +12,7 @@ Descarga el código de esta etiqueta, abre la carpeta que contiene `settings.gra
 
 | Android | Valor |
 | --- | --- |
-| `versionName` | `1.9.0` |
-| `versionCode` | `12` |
+| `versionName` | `2.0.0` |
+| `versionCode` | `13` |
 
 El código propio de SaveDrop se distribuye bajo [GPLv3](LICENSE).

@@ -4,9 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -39,7 +42,7 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty(
             "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.9",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0",
         )
         connection.setRequestProperty("Accept", "*/*")
 
@@ -76,31 +79,42 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
                 ?: throw IllegalStateException("Android no pudo crear el archivo de descarga.")
 
             try {
-                resolver.openOutputStream(destination, "w")?.use { output ->
-                    connection.inputStream.use { input ->
-                        val buffer = ByteArray(BUFFER_SIZE)
-                        var copied = 0L
-                        var lastReported: Int? = null
+                resolver.openOutputStream(destination, "w")?.use { rawOutput ->
+                    BufferedOutputStream(rawOutput, BUFFER_SIZE).use { output ->
+                        BufferedInputStream(connection.inputStream, BUFFER_SIZE).use { input ->
+                            val buffer = ByteArray(BUFFER_SIZE)
+                            var copied = 0L
+                            var lastReported = -1
+                            var lastReportAt = 0L
+                            onProgress(null)
 
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            copied += count
-                            if (copied > MAX_DOWNLOAD_BYTES) {
-                                throw IllegalStateException("El archivo supera el límite de seguridad de 1 GB.")
-                            }
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                                copied += count
+                                if (copied > MAX_DOWNLOAD_BYTES) {
+                                    throw IllegalStateException("El archivo supera el límite de seguridad de 1 GB.")
+                                }
 
-                            val progress = totalBytes?.let {
-                                ((copied * 100L) / it).toInt().coerceIn(0, 100)
+                                val progress = totalBytes?.let {
+                                    ((copied * 100L) / it).toInt().coerceIn(0, 100)
+                                } ?: continue
+                                val now = SystemClock.elapsedRealtime()
+                                val shouldReport = progress == 100 ||
+                                    lastReported < 0 ||
+                                    progress - lastReported >= PROGRESS_STEP ||
+                                    now - lastReportAt >= PROGRESS_INTERVAL_MS
+
+                                if (shouldReport) {
+                                    lastReported = progress
+                                    lastReportAt = now
+                                    onProgress(progress)
+                                }
                             }
-                            if (progress != lastReported) {
-                                lastReported = progress
-                                onProgress(progress)
-                            }
+                            output.flush()
                         }
-                        output.flush()
                     }
                 } ?: throw IllegalStateException("Android no pudo abrir el archivo de destino.")
 
@@ -146,6 +160,8 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
 
     private companion object {
         const val BUFFER_SIZE = 64 * 1024
+        const val PROGRESS_STEP = 2
+        const val PROGRESS_INTERVAL_MS = 150L
         const val MAX_DOWNLOAD_BYTES = 1_073_741_824L
     }
 }

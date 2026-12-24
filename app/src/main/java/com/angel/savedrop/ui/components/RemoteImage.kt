@@ -3,6 +3,8 @@ package com.angel.savedrop.ui.components
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,11 +18,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import com.angel.savedrop.ui.theme.MotionMedium
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
@@ -28,6 +35,9 @@ import java.net.URL
 import kotlin.math.max
 
 private object BitmapMemoryCache {
+    private const val MIN_CACHE_KB = 8 * 1024L
+    private const val MAX_CACHE_KB = 24 * 1024L
+
     private val maxSizeKb = (
         Runtime.getRuntime().maxMemory() / 8L / 1024L
     ).coerceIn(MIN_CACHE_KB, MAX_CACHE_KB).toInt()
@@ -39,12 +49,35 @@ private object BitmapMemoryCache {
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
+
     fun put(key: String, bitmap: Bitmap) {
         if (bitmap.byteCount / 1024 <= maxSizeKb) cache.put(key, bitmap)
     }
 
-    private const val MIN_CACHE_KB = 8 * 1024L
-    private const val MAX_CACHE_KB = 24 * 1024L
+}
+
+/** Coalesces equal network requests so the cover, history and player never download the same bitmap twice. */
+private object RemoteImageLoader {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlight = mutableMapOf<String, Deferred<Bitmap?>>()
+
+    suspend fun load(key: String, url: String, requestedSize: IntSize): Bitmap? {
+        BitmapMemoryCache.get(key)?.let { return it }
+
+        val task = synchronized(inFlight) {
+            inFlight[key] ?: scope.async { loadBitmap(url, requestedSize) }
+                .also { created ->
+                    inFlight[key] = created
+                    created.invokeOnCompletion {
+                        synchronized(inFlight) {
+                            if (inFlight[key] === created) inFlight.remove(key)
+                        }
+                    }
+                }
+        }
+
+        return task.await()?.also { BitmapMemoryCache.put(key, it) }
+    }
 }
 
 @Composable
@@ -68,30 +101,36 @@ fun RemoteImage(
 
     LaunchedEffect(url, cacheKey, sizeBucket) {
         if (url.isBlank() || sizeBucket == IntSize.Zero || bitmap != null) return@LaunchedEffect
-        bitmap = loadBitmap(url, sizeBucket)?.also { BitmapMemoryCache.put(cacheKey, it) }
+        bitmap = RemoteImageLoader.load(cacheKey, url, sizeBucket)
     }
+
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (bitmap == null) 0f else 1f,
+        animationSpec = tween(MotionMedium),
+        label = "remoteImageFade",
+    )
 
     Box(
         modifier = modifier.onSizeChanged { size ->
-            if (size.width > 0 && size.height > 0) requestedSize = size
+            if (size.width > 0 && size.height > 0 && size != requestedSize) requestedSize = size
         },
     ) {
-        val current = bitmap
-        if (current != null) {
+        placeholder()
+        bitmap?.let { current ->
             Image(
                 bitmap = current.asImageBitmap(),
                 contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = imageAlpha },
                 contentScale = contentScale,
             )
-        } else {
-            placeholder()
         }
     }
 }
 
-private suspend fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
+private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
+    return runCatching {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank())
 
@@ -102,7 +141,7 @@ private suspend fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? = w
             connection.instanceFollowRedirects = true
             connection.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.7",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0",
             )
             connection.setRequestProperty("Accept", "image/*")
 
