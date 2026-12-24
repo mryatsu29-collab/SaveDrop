@@ -21,18 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,30 +39,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.VideoData
-import com.angel.savedrop.ui.compactNumber
 import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
-
-private val PreviewFooter = Color(0xFF172033)
 
 @Composable
 internal fun ResultSection(
     video: VideoData,
     state: AppUiState,
-    onPlay: () -> Unit,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     onCopyLink: () -> Unit,
@@ -80,9 +68,8 @@ internal fun ResultSection(
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth >= 680.dp) {
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        PreviewPanel(
+                        IntegratedVideoPlayer(
                             video = video,
-                            onPlay = onPlay,
                             modifier = Modifier
                                 .weight(0.44f)
                                 .aspectRatio(0.78f),
@@ -100,12 +87,11 @@ internal fun ResultSection(
                     }
                 } else {
                     Column {
-                        PreviewPanel(
+                        IntegratedVideoPlayer(
                             video = video,
-                            onPlay = onPlay,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(0.92f),
+                                .aspectRatio(0.72f),
                         )
                         ResultDetails(
                             video = video,
@@ -117,115 +103,6 @@ internal fun ResultSection(
                             onShareFile = onShareFile,
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewPanel(
-    video: VideoData,
-    onPlay: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                if (video.coverUrl.isNotBlank()) {
-                    RemoteImage(
-                        url = video.coverUrl,
-                        contentDescription = "Portada del video de ${video.author.nickname}",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.Image(
-                            painter = painterResource(R.drawable.logo_mark),
-                            contentDescription = null,
-                            modifier = Modifier.size(96.dp),
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(14.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Text(
-                        "Disponible",
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(60.dp)
-                    .semantics { role = Role.Button }
-                    .clickable(onClick = onPlay),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        contentDescription = "Abrir vista previa",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 0.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = PreviewFooter,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PreviewStat(Icons.Rounded.Visibility, compactNumber(video.stats.plays))
-                    PreviewStat(Icons.Rounded.Favorite, compactNumber(video.stats.likes))
-                    PreviewStat(Icons.Rounded.ChatBubble, compactNumber(video.stats.comments))
-                    PreviewStat(Icons.Rounded.Share, compactNumber(video.stats.shares))
                 }
             }
         }
@@ -486,13 +363,3 @@ private fun SecondaryAction(
     }
 }
 
-@Composable
-private fun PreviewStat(icon: ImageVector, value: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        Text(value, color = Color.White, style = MaterialTheme.typography.labelMedium)
-    }
-}

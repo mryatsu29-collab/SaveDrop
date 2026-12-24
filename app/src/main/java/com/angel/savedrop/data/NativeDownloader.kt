@@ -39,7 +39,7 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty(
             "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.0",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/1.9",
         )
         connection.setRequestProperty("Accept", "*/*")
 

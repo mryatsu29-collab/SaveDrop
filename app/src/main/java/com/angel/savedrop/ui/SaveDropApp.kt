@@ -201,13 +201,6 @@ fun SaveDropApp(
                         ResultSection(
                             video = video,
                             state = state,
-                            onPlay = {
-                                openUrl(
-                                    context,
-                                    video.videoUrl.ifBlank { video.sourceUrl },
-                                    viewModel,
-                                )
-                            },
                             onDownloadVideo = { viewModel.download(MediaType.VIDEO) },
                             onDownloadAudio = { viewModel.download(MediaType.AUDIO) },
                             onCopyLink = {
