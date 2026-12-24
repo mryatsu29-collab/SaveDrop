@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -78,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
@@ -101,6 +103,8 @@ import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.ContentSurface
+import com.angel.savedrop.ui.components.FrostedBackdrop
+import com.angel.savedrop.ui.components.GlassSurface
 import com.angel.savedrop.ui.components.Footer
 import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
@@ -276,11 +280,9 @@ fun SaveDropApp(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        FrostedBackdrop(modifier = Modifier.fillMaxSize())
+
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
@@ -288,83 +290,94 @@ fun SaveDropApp(
                     scaleX = themeContentScale.value
                     scaleY = themeContentScale.value
                 },
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.logo_mark),
-                            contentDescription = null,
-                            modifier = Modifier.size(34.dp),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = "SaveDrop",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "Descargas simples",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    FilledTonalIconButton(
-                        onClick = onToggleTheme,
-                        enabled = !isThemeTransitionRunning,
-                    ) {
-                        Box(
-                            modifier = Modifier.graphicsLayer {
-                                rotationZ = themeIconRotation
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AnimatedContent(
-                                targetState = isDark,
-                                transitionSpec = {
-                                    (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
-                                        scaleIn(
-                                            initialScale = 0.72f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.72f,
-                                                stiffness = 460f,
-                                            ),
-                                        )) togetherWith
-                                        (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
-                                            scaleOut(
-                                                targetScale = 0.72f,
-                                                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
-                                            ))
-                                },
-                                label = "themeIcon",
-                            ) { dark ->
-                                Icon(
-                                    imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RectangleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    emphasized = true,
+                    elevation = 3.dp,
+                ) {
+                    TopAppBar(
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.logo_mark),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(34.dp),
                                 )
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = "SaveDrop",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "Descargas simples",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                        }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    FilledTonalIconButton(onClick = onShareApp) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Compartir SaveDrop")
-                    }
-                    Spacer(Modifier.width(8.dp))
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
-        },
+                        },
+                        actions = {
+                            FilledTonalIconButton(
+                                onClick = onToggleTheme,
+                                enabled = !isThemeTransitionRunning,
+                            ) {
+                                Box(
+                                    modifier = Modifier.graphicsLayer {
+                                        rotationZ = themeIconRotation
+                                    },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AnimatedContent(
+                                        targetState = isDark,
+                                        transitionSpec = {
+                                            (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+                                                scaleIn(
+                                                    initialScale = 0.72f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = 0.72f,
+                                                        stiffness = 460f,
+                                                    ),
+                                                )) togetherWith
+                                                (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+                                                    scaleOut(
+                                                        targetScale = 0.72f,
+                                                        animationSpec = tween(
+                                                            MotionFast,
+                                                            easing = MotionEasingStandard,
+                                                        ),
+                                                    ))
+                                        },
+                                        label = "themeIcon",
+                                    ) { dark ->
+                                        Icon(
+                                            imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                            contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            FilledTonalIconButton(onClick = onShareApp) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Compartir SaveDrop")
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    )
+                }
+            },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -644,9 +657,11 @@ private fun SearchPanel(
                 keyboardActions = KeyboardActions(onSearch = { onAnalyze() }),
                 isError = hasError,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.66f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.54f),
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.54f),
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.56f),
                 ),
             )
 
@@ -715,7 +730,7 @@ private fun SearchPanel(
 @Composable
 private fun FeedbackMessage(error: String, notice: String) {
     val isError = error.isNotBlank()
-    Surface(
+    GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
@@ -726,11 +741,13 @@ private fun FeedbackMessage(error: String, notice: String) {
             )
             .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(16.dp),
-        color = if (isError) {
+        contentPadding = PaddingValues(0.dp),
+        tint = if (isError) {
             MaterialTheme.colorScheme.errorContainer
         } else {
             MaterialTheme.colorScheme.primaryContainer
         },
+        elevation = 4.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

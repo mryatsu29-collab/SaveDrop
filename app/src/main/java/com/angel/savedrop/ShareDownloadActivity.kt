@@ -2,6 +2,7 @@ package com.angel.savedrop
 
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -35,6 +36,15 @@ class ShareDownloadActivity : ComponentActivity() {
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val density = resources.displayMetrics.density
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply {
+                blurBehindRadius = (26f * density).toInt()
+            }
+            window.setBackgroundBlurRadius((38f * density).toInt())
+        }
 
         consumeShareIntent(intent)
 

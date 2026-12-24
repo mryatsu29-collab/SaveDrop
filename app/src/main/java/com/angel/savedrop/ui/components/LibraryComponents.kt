@@ -1,6 +1,5 @@
 package com.angel.savedrop.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,7 +54,7 @@ internal fun RecentSection(
         ) {
             SectionTitle("Historial", "Recientes", Modifier.weight(1f))
             val clearInteraction = remember { MutableInteractionSource() }
-            Surface(
+            GlassSurface(
                 modifier = Modifier
                     .smoothPress(clearInteraction)
                     .semantics { role = Role.Button }
@@ -65,7 +64,9 @@ internal fun RecentSection(
                         onClick = onClear,
                     ),
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                contentPadding = PaddingValues(0.dp),
+                tint = MaterialTheme.colorScheme.surfaceVariant,
+                elevation = 1.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -172,10 +173,12 @@ private fun RecentRow(item: RecentVideo, onClick: () -> Unit) {
 
 @Composable
 internal fun PrivacyNote() {
-    Surface(
+    GlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentPadding = PaddingValues(0.dp),
+        tint = MaterialTheme.colorScheme.secondaryContainer,
+        elevation = 4.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
@@ -244,13 +247,14 @@ internal fun ContentSurface(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable () -> Unit,
 ) {
-    Surface(
+    GlassSurface(
         modifier = modifier.fillMaxWidth(),
         shape = ContentShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        contentPadding = contentPadding,
+        emphasized = true,
+        elevation = 9.dp,
     ) {
-        Box(Modifier.padding(contentPadding)) { content() }
+        content()
     }
 }
 
@@ -260,10 +264,12 @@ internal fun InfoCapsule(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    GlassSurface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentPadding = PaddingValues(0.dp),
+        tint = MaterialTheme.colorScheme.surfaceVariant,
+        elevation = 1.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),

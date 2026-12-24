@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,6 +80,7 @@ import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
+import com.angel.savedrop.ui.components.GlassSurface
 import com.angel.savedrop.ui.components.RemoteImage
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
@@ -93,7 +95,7 @@ private enum class QuickShareStage {
     ERROR,
 }
 
-/** Compact, solid-color bottom sheet used when SaveDrop is selected from another app's Share menu. */
+/** Compact frosted-glass sheet used when SaveDrop is selected from another app's Share menu. */
 @Composable
 fun QuickShareSheet(
     state: AppUiState,
@@ -171,7 +173,7 @@ fun QuickShareSheet(
     }
 
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (panelVisible) 0.24f else 0f,
+        targetValue = if (panelVisible) 0.18f else 0f,
         animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
         label = "quickShareScrim",
     )
@@ -209,7 +211,7 @@ fun QuickShareSheet(
                 animationSpec = tween(MotionFast, easing = MotionEasingStandard),
             ),
         ) {
-            Surface(
+            GlassSurface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
@@ -224,10 +226,10 @@ fun QuickShareSheet(
                         indication = null,
                         onClick = {},
                     ),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                shadowElevation = 8.dp,
+                shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+                contentPadding = PaddingValues(0.dp),
+                emphasized = true,
+                elevation = 16.dp,
             ) {
                 Column(
                     modifier = Modifier
@@ -240,7 +242,7 @@ fun QuickShareSheet(
                             .width(38.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.outlineVariant)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f))
                             .align(Alignment.CenterHorizontally),
                     )
                     Spacer(Modifier.height(14.dp))
@@ -435,27 +437,32 @@ private fun QuickShareReady(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
+            GlassSurface(
+                modifier = Modifier.size(92.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(0.dp),
+                tint = MaterialTheme.colorScheme.surfaceVariant,
+                elevation = 4.dp,
             ) {
-                if (video.coverUrl.isNotBlank()) {
-                    RemoteImage(
-                        url = video.coverUrl,
-                        contentDescription = "Vista previa del video",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Movie,
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (video.coverUrl.isNotBlank()) {
+                        RemoteImage(
+                            url = video.coverUrl,
+                            contentDescription = "Vista previa del video",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Movie,
+                            contentDescription = null,
+                            modifier = Modifier.size(34.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
