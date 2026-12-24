@@ -14,9 +14,14 @@ enum class MediaType {
     AUDIO,
 }
 
+enum class SourcePlatform(val displayName: String) {
+    TIKTOK("TikTok"),
+    X("X / Twitter"),
+}
+
 @Immutable
 data class Author(
-    val nickname: String = "Creador de TikTok",
+    val nickname: String = "Creador",
     val uniqueId: String = "usuario",
     val avatarUrl: String = "",
 )
@@ -41,6 +46,7 @@ data class VideoData(
     val region: String,
     val author: Author,
     val stats: VideoStats,
+    val platform: SourcePlatform = SourcePlatform.TIKTOK,
 )
 
 @Immutable

@@ -157,10 +157,14 @@ private fun ResultDetails(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             InfoCapsule(Icons.Rounded.Schedule, formatDuration(video.durationSeconds))
+            InfoCapsule(Icons.Rounded.Public, video.platform.displayName)
             if (video.region.isNotBlank()) {
                 InfoCapsule(Icons.Rounded.Public, video.region)
             }
-            InfoCapsule(Icons.Rounded.VideoLibrary, "Video y audio")
+            InfoCapsule(
+                Icons.Rounded.VideoLibrary,
+                if (video.audioUrl.isNotBlank()) "Video y audio" else "Video MP4",
+            )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -176,16 +180,18 @@ private fun ResultDetails(
             onClick = onDownloadVideo,
         )
 
-        DownloadAction(
-            title = "Guardar audio",
-            subtitle = "Solo la pista de audio",
-            icon = Icons.Rounded.MusicNote,
-            isLoading = downloading == MediaType.AUDIO,
-            progress = downloadProgress,
-            enabled = video.audioUrl.isNotBlank() && downloading == null,
-            primary = false,
-            onClick = onDownloadAudio,
-        )
+        if (video.audioUrl.isNotBlank()) {
+            DownloadAction(
+                title = "Guardar audio",
+                subtitle = "Solo la pista de audio",
+                icon = Icons.Rounded.MusicNote,
+                isLoading = downloading == MediaType.AUDIO,
+                progress = downloadProgress,
+                enabled = downloading == null,
+                primary = false,
+                onClick = onDownloadAudio,
+            )
+        }
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth < 340.dp) {

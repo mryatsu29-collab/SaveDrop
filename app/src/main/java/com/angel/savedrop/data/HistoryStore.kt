@@ -20,9 +20,9 @@ class HistoryStore(context: Context) {
                         RecentVideo(
                             id = item.optString("id"),
                             sourceUrl = sourceUrl,
-                            title = item.optString("title").ifBlank { "Video de TikTok" },
+                            title = item.optString("title").ifBlank { "Video guardado" },
                             coverUrl = item.optString("coverUrl"),
-                            authorName = item.optString("authorName").ifBlank { "TikTok" },
+                            authorName = item.optString("authorName").ifBlank { "Creador" },
                             savedAt = item.optLong("savedAt", 0).coerceAtLeast(0),
                         ),
                     )

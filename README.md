@@ -1,8 +1,8 @@
-# SaveDrop 2.0.2 · Importaciones de Kotlin
+# SaveDrop 2.1.0 · Enlaces de X y Twitter
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-Corrección de importaciones en Kotlin.
+Se añade el análisis de enlaces de X y Twitter.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 
@@ -12,7 +12,7 @@ Descarga el código de esta etiqueta, abre la carpeta que contiene `settings.gra
 
 | Android | Valor |
 | --- | --- |
-| `versionName` | `2.0.2` |
-| `versionCode` | `15` |
+| `versionName` | `2.1.0` |
+| `versionCode` | `16` |
 
 El código propio de SaveDrop se distribuye bajo [GPLv3](LICENSE).

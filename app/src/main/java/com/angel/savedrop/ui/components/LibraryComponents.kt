@@ -194,7 +194,7 @@ internal fun PrivacyNote() {
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                    "Tu historial de enlaces se guarda únicamente en este dispositivo.",
+                    "El historial se guarda en tu dispositivo. El enlace se consulta con el servicio compatible para obtener el archivo.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
@@ -214,7 +214,7 @@ internal fun Footer() {
     ) {
         Text("SaveDrop", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Usa únicamente contenido propio o autorizado. SaveDrop no está afiliado con TikTok.",
+            "Usa únicamente contenido propio o autorizado. SaveDrop no está afiliado con TikTok ni con X.",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

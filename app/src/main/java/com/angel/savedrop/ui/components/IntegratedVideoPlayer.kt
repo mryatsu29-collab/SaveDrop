@@ -97,6 +97,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.angel.savedrop.R
+import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.compactNumber
 import com.angel.savedrop.ui.theme.MotionFast
@@ -246,10 +247,19 @@ private fun ActiveVideoPlayer(
 
     val player = remember(video.id, video.videoUrl) {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0")
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.1")
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(45_000)
             .setAllowCrossProtocolRedirects(false)
+
+        if (video.platform == SourcePlatform.X) {
+            httpDataSourceFactory.setDefaultRequestProperties(
+                mapOf(
+                    "Referer" to "https://x.com/",
+                    "Origin" to "https://x.com",
+                ),
+            )
+        }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
             .setDataSourceFactory(httpDataSourceFactory)

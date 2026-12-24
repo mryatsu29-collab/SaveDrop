@@ -9,7 +9,7 @@ import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.NativeDownloader
 import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
-import com.angel.savedrop.data.TikWmApi
+import com.angel.savedrop.data.SocialVideoApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SaveDropViewModel(application: Application) : AndroidViewModel(application) {
-    private val api = TikWmApi()
+    private val api = SocialVideoApi()
     private val historyStore = HistoryStore(application)
     private val downloader = NativeDownloader(application)
     private var analysisJob: Job? = null
@@ -92,7 +92,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         }
 
         val normalizedUrl = try {
-            api.normalizeTikTokUrl(current.url)
+            api.normalizeUrl(current.url)
         } catch (error: IllegalArgumentException) {
             _uiState.update { it.copy(error = error.message.orEmpty(), notice = "") }
             return
@@ -118,7 +118,11 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                         isLoading = false,
                         video = video,
                         history = history,
-                        notice = "Video listo. Elige el formato que quieres guardar.",
+                        notice = if (video.audioUrl.isNotBlank()) {
+                            "Video listo. Elige el formato que quieres guardar."
+                        } else {
+                            "Video de ${video.platform.displayName} listo para guardar."
+                        },
                     )
                 }
             } catch (error: CancellationException) {

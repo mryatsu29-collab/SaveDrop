@@ -42,9 +42,14 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty(
             "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.1",
         )
         connection.setRequestProperty("Accept", "*/*")
+        connection.setRequestProperty("Accept-Encoding", "identity")
+        if (uri.host.equals("video.twimg.com", ignoreCase = true)) {
+            connection.setRequestProperty("Referer", "https://x.com/")
+            connection.setRequestProperty("Origin", "https://x.com")
+        }
 
         try {
             val status = connection.responseCode

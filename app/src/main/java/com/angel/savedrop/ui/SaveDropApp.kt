@@ -122,7 +122,7 @@ fun SaveDropApp(
             shareText(
                 context = context,
                 subject = "SaveDrop",
-                text = "SaveDrop — guarda videos y audio directamente en tu teléfono.",
+                text = "SaveDrop — guarda videos de TikTok y X directamente en tu teléfono.",
             )
         }
     }
@@ -349,7 +349,7 @@ private fun Hero() {
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "Pega un enlace de TikTok, revisa la vista previa y descarga el video o el audio.",
+            text = "Pega un enlace de TikTok o X/Twitter, revisa la vista previa y guarda el video sin salir de la app.",
             modifier = Modifier.widthIn(max = 620.dp),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -375,7 +375,7 @@ private fun SearchPanel(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Nuevo enlace", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Acepta enlaces completos y enlaces cortos de TikTok.",
+                    "Acepta enlaces de TikTok, x.com, twitter.com y enlaces cortos t.co.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -386,11 +386,11 @@ private fun SearchPanel(
                 onValueChange = onUrlChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics { contentDescription = "Enlace de TikTok" },
+                    .semantics { contentDescription = "Enlace de TikTok o X/Twitter" },
                 enabled = !isLoading,
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                placeholder = { Text("https://www.tiktok.com/…") },
+                placeholder = { Text("https://www.tiktok.com/… o https://x.com/…") },
                 leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                 trailingIcon = {
                     AnimatedContent(

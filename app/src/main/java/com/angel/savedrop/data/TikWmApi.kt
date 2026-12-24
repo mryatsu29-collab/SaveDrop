@@ -10,12 +10,13 @@ import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
-interface VideoMetadataSource {
-    suspend fun fetchVideo(sourceUrl: String): VideoData
-    fun normalizeTikTokUrl(rawValue: String): String
-}
-
 class TikWmApi : VideoMetadataSource {
+    override val platform: SourcePlatform = SourcePlatform.TIKTOK
+
+    override fun supports(uri: URI): Boolean {
+        val host = uri.host?.lowercase().orEmpty()
+        return host == "tiktok.com" || host.endsWith(".tiktok.com")
+    }
     override suspend fun fetchVideo(sourceUrl: String): VideoData = withContext(Dispatchers.IO) {
         val encodedUrl = URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8.toString())
         val endpoint = URL("https://www.tikwm.com/api/?url=$encodedUrl")
@@ -29,7 +30,7 @@ class TikWmApi : VideoMetadataSource {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.0",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.1",
             )
 
             val status = connection.responseCode
@@ -94,13 +95,14 @@ class TikWmApi : VideoMetadataSource {
                     comments = data.optLong("comment_count", 0),
                     shares = data.optLong("share_count", 0),
                 ),
+                platform = SourcePlatform.TIKTOK,
             )
         } finally {
             connection.disconnect()
         }
     }
 
-    override fun normalizeTikTokUrl(rawValue: String): String {
+    override fun normalizeUrl(rawValue: String): String {
         val trimmed = rawValue.trim()
         if (trimmed.isBlank()) {
             throw IllegalArgumentException("Pega un enlace de TikTok para continuar.")

@@ -16,7 +16,7 @@ internal fun readClipboard(context: Context): String? {
 
 internal fun copyToClipboard(context: Context, value: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    manager.setPrimaryClip(ClipData.newPlainText("Enlace de TikTok", value))
+    manager.setPrimaryClip(ClipData.newPlainText("Enlace de video", value))
 }
 
 internal fun shareText(context: Context, subject: String, text: String) {
