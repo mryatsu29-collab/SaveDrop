@@ -1,0 +1,6 @@
+<resources>
+    <color name="savedrop_surface">#FFFFFF</color>
+    <color name="savedrop_background">#F5F7FA</color>
+    <color name="savedrop_splash">#000000</color>
+    <color name="savedrop_splash_dark">#000000</color>
+</resources>

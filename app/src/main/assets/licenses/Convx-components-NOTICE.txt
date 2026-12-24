@@ -1,0 +1,17 @@
+Backdrop 2.0.0 / AndroidLiquidGlass catalog / Capsule
+Copyright 2025 Kyant0 — Apache License 2.0
+https://github.com/Kyant0/backdrop
+https://github.com/Kyant0/AndroidLiquidGlass
+https://github.com/Kyant0/Capsule
+
+FloatingTabBar 1.0.1 by Elyes Mansour — Apache License 2.0
+https://github.com/elyesmansour/compose-floating-tab-bar
+
+Sources imported from the Apache-labelled components in Convx-nightly-r52.zip.
+Original headers and documented reference modifications are retained in ui/convx.
+SaveDrop integration, October 2026: package rename, global settings adapter,
+tab semantics, draw-phase scale, cancellable gesture jobs, screen-coordinate popup
+sampling, ancestor-capture guard and removal of the 200ms recording throttle.
+Convx's GPL-labelled application screens, GlassEffect wrapper and Motion wrapper
+were not imported. No Apple proprietary code, fonts or artwork are included.
+Full license: Apache-2.0.txt in this directory.

@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">SaveDrop</string>
+    <string name="msg_58fcc9468fe1" formatted="false">"Home"</string>
+    <string name="msg_9697382ebd1d" formatted="false">"Your videos, within reach"</string>
+    <string name="msg_347fe3375ccb" formatted="false">"Save TikTok and X videos with a link. Simple, direct and hassle-free."</string>
+    <string name="msg_90180815889c" formatted="false">"Share or paste"</string>
+    <string name="msg_f6e17dbc71a5" formatted="false">"Share a link to SaveDrop or paste it on Home. We’ll analyze it."</string>
+    <string name="msg_3bcd13da8b71" formatted="false">"Download and watch again"</string>
+    <string name="msg_24472280e4db" formatted="false">"Start a download, follow its progress and find your files in History, even after closing the app."</string>
+    <string name="msg_f993bceda682" formatted="false">"Simple. Local. Yours."</string>
+    <string name="msg_bc1a28f64f8f" formatted="false">"Your history stays on your device. Choose your language, appearance and motion in Settings. Only save content you own or have permission to use."</string>
+    <string name="msg_37c938c89769" formatted="false">"Skip introduction"</string>
+    <string name="msg_a0a76265afdb" formatted="false">"Step %1$s of %2$s"</string>
+    <string name="msg_c6c80c4d9561" formatted="false">"Get started with SaveDrop"</string>
+    <string name="msg_63e2bbaf1c92" formatted="false">"Continue"</string>
+    <string name="msg_995c071dfaee" formatted="false">"History"</string>
+    <string name="msg_bb507137e363" formatted="false">"Settings"</string>
+    <string name="msg_7ae9d418353b" formatted="false">"Language"</string>
+    <string name="msg_a44204ce1a2f" formatted="false">"App language"</string>
+    <string name="msg_0f995f33b210" formatted="false">"Automatic (device)"</string>
+    <string name="msg_1f9cf05bc23e" formatted="false">"Choose the language used throughout the app."</string>
+    <string name="msg_aeccae342e4b" formatted="false">"Close"</string>
+    <string name="msg_bb9dbb406dcb" formatted="false">"Cancel"</string>
+    <string name="msg_c9894cf002f9" formatted="false">"Delete"</string>
+    <string name="msg_f039f4a8c975" formatted="false">"Remove"</string>
+    <string name="msg_b5fa51d564a9" formatted="false">"Done"</string>
+    <string name="msg_a9254c5f8128" formatted="false">"Try again"</string>
+    <string name="msg_ec6e6405bf90" formatted="false">"Play"</string>
+    <string name="msg_cd25ee5b1db8" formatted="false">"Pause"</string>
+    <string name="msg_8953cc8c3228" formatted="false">"Mute"</string>
+    <string name="msg_d5e9eac00ad8" formatted="false">"Share"</string>
+    <string name="msg_39dcf1cbeb5a" formatted="false">"Copy"</string>
+    <string name="msg_e404dffc72d8" formatted="false">"Selected"</string>
+    <string name="msg_aff4d19d6ee4" formatted="false">"All"</string>
+    <string name="msg_55133d4e6eb6" formatted="false">"Today"</string>
+    <string name="msg_90d325badf17" formatted="false">"Yesterday"</string>
+    <string name="msg_90c35ee2a62b" formatted="false">"This week"</string>
+    <string name="msg_86083d8cff1f" formatted="false">"This month"</string>
+    <string name="msg_f21b7e014222" formatted="false">"7 days"</string>
+    <string name="msg_75d6b4579e1d" formatted="false">"File"</string>
+    <string name="msg_a4e12666ebec" formatted="false">"Downloaded"</string>
+    <string name="msg_7b31e2574ff4" formatted="false">"Downloads"</string>
+    <string name="msg_c8a74ca68d39" formatted="false">"Details"</string>
+    <string name="msg_f4e4f699637b" formatted="false">"Available"</string>
+    <string name="msg_98e5acddb6c4" formatted="false">"Status"</string>
+    <string name="msg_73e1804eb968" formatted="false">"Format"</string>
+    <string name="msg_c7d72431d939" formatted="false">"Resolution"</string>
+    <string name="msg_d5a804455b33" formatted="false">"Duration"</string>
+    <string name="msg_59b73925d8a0" formatted="false">"Size"</string>
+    <string name="msg_73b9189b6c6e" formatted="false">"Location"</string>
+    <string name="msg_a71bc39fe3f3" formatted="false">"Result"</string>
+    <string name="msg_7d6397b4852e" formatted="false">"Creator"</string>
+    <string name="msg_9250e222c4c7" formatted="false">"user"</string>
+    <string name="msg_08158a7c2dc6" formatted="false">"Saved video"</string>
+    <string name="msg_64b7a8299f4e" formatted="false">"SaveDrop file"</string>
+    <string name="msg_9e3d482fac90" formatted="false">"No description"</string>
+    <string name="msg_a245d60631bc" formatted="false">"TikTok creator"</string>
+    <string name="msg_42d86b69164c" formatted="false">"X creator"</string>
+    <string name="msg_655fa8d71a43" formatted="false">"X video"</string>
+    <string name="msg_36bb0a0b5c32" formatted="false">"Untitled video"</string>
+    <string name="msg_0cab1c961740" formatted="false">"video"</string>
+    <string name="msg_6ed8919ce204" formatted="false">"audio"</string>
+    <string name="msg_741320b1bf8b" formatted="false">" from TikTok"</string>
+    <string name="msg_02daf8a848a7" formatted="false">" from X"</string>
+    <string name="msg_a62e227980f3" formatted="false">"Video link"</string>
+    <string name="msg_2b30e641053b" formatted="false">"Share with"</string>
+    <string name="msg_9bb255cfe957" formatted="false">"Share %1$s"</string>
+    <string name="msg_e6f5f443dcc3" formatted="false">"Variable duration"</string>
+    <string name="msg_708f57bc8c81" formatted="false">"Cancel selection"</string>
+    <string name="msg_12186ca3e8a8" formatted="false">"Remove selected entries"</string>
+    <string name="msg_330f764adc7c" formatted="false">"Delete selected files"</string>
+    <string name="msg_6b22c64bb3fd" formatted="false">"More history options"</string>
+    <string name="msg_7fac46a5e803" formatted="false">"Check files"</string>
+    <string name="msg_c7612e5a0c59" formatted="false">"Clear all history"</string>
+    <string name="msg_fbbb7028e450" formatted="false">"Checking files in the background…"</string>
+    <string name="msg_5e38aaf290e9" formatted="false">"Updating results…"</string>
+    <string name="msg_b16356e93bdc" formatted="false">"Loading history"</string>
+    <string name="msg_39e0cf9edc00" formatted="false">"Reading downloads saved on this device."</string>
+    <string name="msg_1377290bd3de" formatted="false">"Couldn’t load history"</string>
+    <string name="msg_638347812cc2" formatted="false">"No downloads yet"</string>
+    <string name="msg_02ead3e64450" formatted="false">"Videos downloaded with SaveDrop will appear here."</string>
+    <string name="msg_919f739e3fae" formatted="false">"No matches"</string>
+    <string name="msg_b38a74bfb9fb" formatted="false">"Try another search or remove a filter."</string>
+    <string name="msg_754b2914261f" formatted="false">"Loading more downloads…"</string>
+    <string name="msg_175e7c675f4a" formatted="false">"Clear search"</string>
+    <string name="msg_2d524646c8a4" formatted="false">"Search by title or file"</string>
+    <string name="msg_ab707f2b5154" formatted="false">"Thumbnail for %1$s"</string>
+    <string name="msg_9a0e32b9c1f3" formatted="false">"Cover for %1$s"</string>
+    <string name="msg_cd666a133d55" formatted="false">"Actions for %1$s"</string>
+    <string name="msg_a8b9db283d21" formatted="false">"Open location/file"</string>
+    <string name="msg_73389e60fff6" formatted="false">"View details"</string>
+    <string name="msg_01a3e83480b5" formatted="false">"Analyze the link again"</string>
+    <string name="msg_fcc07d9cbffa" formatted="false">"Locate file again"</string>
+    <string name="msg_83c9ced64022" formatted="false">"Remove from history only"</string>
+    <string name="msg_4bda56364bf7" formatted="false">"Delete file only"</string>
+    <string name="msg_e12490fe1e8c" formatted="false">"Delete file and entry"</string>
+    <string name="msg_b781f6bd9b98" formatted="false">"Unavailable"</string>
+    <string name="msg_4a1437aff4a7" formatted="false">"Remove from history"</string>
+    <string name="msg_2bfcbef44c17" formatted="false">"Entries to remove: %1$s. The files will remain on your device."</string>
+    <string name="msg_f803ba499114" formatted="false">"Delete files"</string>
+    <string name="msg_3e84b7331cb7" formatted="false">"Files to delete: %1$s. Their history entries will remain marked as unavailable."</string>
+    <string name="msg_9423f15491ae" formatted="false">"Delete files and entries"</string>
+    <string name="msg_743d0f3285f5" formatted="false">"Files and entries to delete: %1$s. This can’t be undone."</string>
+    <string name="msg_5fd6b4d99469" formatted="false">"Clear history"</string>
+    <string name="msg_db5c7ddfce48" formatted="false">"All history entries will be removed. Downloaded files won’t be deleted."</string>
+    <string name="msg_5a2bb690dddd" formatted="false">"Duration unavailable"</string>
+    <string name="msg_ab7eea717de9" formatted="false">"Size unavailable"</string>
+    <string name="msg_2ad7457e3688" formatted="false">"Newest first"</string>
+    <string name="msg_37fcd1c26ea3" formatted="false">"Oldest first"</string>
+    <string name="msg_53acebce6c12" formatted="false">"Alphabetical"</string>
+    <string name="msg_aad4ae69b46f" formatted="false">"By size"</string>
+    <string name="msg_d7800a2bd549" formatted="false">"File not found"</string>
+    <string name="msg_34d44f497783" formatted="false">"Permission required"</string>
+    <string name="msg_88afac239978" formatted="false">"Legacy reference"</string>
+    <string name="msg_6743a01d540d" formatted="false">"Selected: %1$s"</string>
+    <string name="msg_79e769e2d2dc" formatted="false">"%1$s of %2$s entries"</string>
+    <string name="msg_e7e255ef7918" formatted="false">"Saved entries: %1$s"</string>
+    <string name="msg_d7a44b42423b" formatted="false">"Saved to Downloads/SaveDrop"</string>
+    <string name="msg_b57d7e57ba67" formatted="false">"Download canceled"</string>
+    <string name="msg_549b2650fae2" formatted="false">"Downloading · %1$s%"</string>
+    <string name="msg_24ba7465f4e7" formatted="false">"Queued · waiting for a connection or preparing the file"</string>
+    <string name="msg_90378c43dcd6" formatted="false">"Getting link information…"</string>
+    <string name="msg_c5a3746af245" formatted="false">"Ready to save to your device"</string>
+    <string name="msg_9118d834281e" formatted="false">"Share a TikTok or X link to get started"</string>
+    <string name="msg_0fde04b9ea82" formatted="false">"You can try again"</string>
+    <string name="msg_2df446caf289" formatted="false">"Couldn’t complete the download"</string>
+    <string name="msg_fac7c3586ac6" formatted="false">"Saving video"</string>
+    <string name="msg_b75056a30fb8" formatted="false">"Analyzing link"</string>
+    <string name="msg_49cd3658e5c8" formatted="false">"Save video"</string>
+    <string name="msg_75969d3b15e0" formatted="false">"Receive content"</string>
+    <string name="msg_ee0546beec84" formatted="false">"Continue in background"</string>
+    <string name="msg_bc3ae0036270" formatted="false">"Cancel download"</string>
+    <string name="msg_3e09874d5e80" formatted="false">"Retry download"</string>
+    <string name="msg_57f62aca65f7" formatted="false">"Download video"</string>
+    <string name="msg_fc49543d8e09" formatted="false">"Retry analysis"</string>
+    <string name="msg_753fcfd449a8" formatted="false">"Open SaveDrop"</string>
+    <string name="msg_5b156c4f0791" formatted="false">"Video thumbnail"</string>
+    <string name="msg_1051f28d196a" formatted="false">"SaveDrop — save TikTok and X videos directly to your phone."</string>
+    <string name="msg_b89b410c951d" formatted="false">"Downloads made simple"</string>
+    <string name="msg_a66add153ac2" formatted="false">"Share SaveDrop"</string>
+    <string name="msg_83578dd77814" formatted="false">"Original link copied."</string>
+    <string name="msg_dc4512a99ccb" formatted="false">"Save videos, hassle-free."</string>
+    <string name="msg_7ef5719f6286" formatted="false">"Share a video or paste its link. SaveDrop prepares it and keeps downloading even when you close the app."</string>
+    <string name="msg_076fce6e4bdf" formatted="false">"New link"</string>
+    <string name="msg_f448a90df046" formatted="false">"Paste a link or share the video directly to SaveDrop."</string>
+    <string name="msg_458d8649ac22" formatted="false">"TikTok or X/Twitter link"</string>
+    <string name="msg_94331096caba" formatted="false">"Paste link"</string>
+    <string name="msg_dd4b438a9cf1" formatted="false">"Clear link"</string>
+    <string name="msg_51b50d3c3e12" formatted="false">"Analyze video"</string>
+    <string name="msg_38affa92262d" formatted="false">"Direct sharing"</string>
+    <string name="msg_25f7b6bcc300" formatted="false">"Background downloads"</string>
+    <string name="msg_8255e4081815" formatted="false">"SaveDrop, %1$s section"</string>
+    <string name="msg_be2ab22c3357" formatted="false">"%1$s, selected"</string>
+    <string name="msg_4d78932c35a0" formatted="false">"Appearance, performance and preferences"</string>
+    <string name="msg_96bf14261dd9" formatted="false">"Version 4"</string>
+    <string name="msg_e3e9cbaccaec" formatted="false">"Appearance"</string>
+    <string name="msg_b9b7342b70c3" formatted="false">"Make the interface your own"</string>
+    <string name="msg_d5df3708bc68" formatted="false">"Theme"</string>
+    <string name="msg_f150afd3c599" formatted="false">"System"</string>
+    <string name="msg_2f3e8dcc2464" formatted="false">"Light"</string>
+    <string name="msg_1b1c27c397ae" formatted="false">"Dark"</string>
+    <string name="msg_927905ca3d62" formatted="false">"Adjust the glass material and navigation bar."</string>
+    <string name="msg_7e8f3daa1325" formatted="false">"Blur"</string>
+    <string name="msg_c8b95f64194b" formatted="false">"Refraction and lens"</string>
+    <string name="msg_aea42ac79371" formatted="false">"Transparency"</string>
+    <string name="msg_a05c1a46b906" formatted="false">"Performance and quality"</string>
+    <string name="msg_198f342ba6e1" formatted="false">"The right balance for your device"</string>
+    <string name="msg_a4fcfcec4a2f" formatted="false">"Glass quality"</string>
+    <string name="msg_42719229fd62" formatted="false">"High"</string>
+    <string name="msg_911d1179bfed" formatted="false">"Balanced"</string>
+    <string name="msg_eebbc510bdfe" formatted="false">"Power saving"</string>
+    <string name="msg_e74e977eeec9" formatted="false">"Reduce visual effects"</string>
+    <string name="msg_001a723ccf38" formatted="false">"Reduce refraction and blur without disabling glass."</string>
+    <string name="msg_f7e152962b8e" formatted="false">"Animations"</string>
+    <string name="msg_2b2e05a5c7f5" formatted="false">"Full"</string>
+    <string name="msg_b3a423d418f2" formatted="false">"Reduced"</string>
+    <string name="msg_a1fe8f3cfdff" formatted="false">"No motion"</string>
+    <string name="msg_4d50bac5abb2" formatted="false">"About SaveDrop"</string>
+    <string name="msg_4588de1178a6" formatted="false">"App information"</string>
+    <string name="msg_766d27f411cd" formatted="false">"App"</string>
+    <string name="msg_e8f5f3634326" formatted="false">"Version"</string>
+    <string name="msg_778187965705" formatted="false">"Full version"</string>
+    <string name="msg_bdd254b65baa" formatted="false">"Build"</string>
+    <string name="msg_a57d157dcb9f" formatted="false">"Simple downloads with built-in playback, natural motion and adaptive Liquid Glass."</string>
+    <string name="msg_460abc8b97e3" formatted="false">"Compatibility mode: transparency and borders, without continuous background capture."</string>
+    <string name="msg_21858814b93e" formatted="false">"Full effects enabled: refraction, lens and subtle color dispersion."</string>
+    <string name="msg_f507beff57bc" formatted="false">"Compatibility mode: blur and borders. Advanced refraction requires Android 13."</string>
+    <string name="msg_b435cfa70987" formatted="false">"This device uses compatible visuals without real-time shaders."</string>
+    <string name="msg_7e62a332c5f1" formatted="false">"Use light theme"</string>
+    <string name="msg_880d418b13a6" formatted="false">"Use dark theme"</string>
+    <string name="msg_a99859a36b5a" formatted="false">"Video cover by %1$s"</string>
+    <string name="msg_23377d97cb8d" formatted="false">"Built-in preview"</string>
+    <string name="msg_99313972c219" formatted="false">"Tap to play without leaving the app"</string>
+    <string name="msg_606b692cf026" formatted="false">"This video has no playable link"</string>
+    <string name="msg_951a804d162e" formatted="false">"Hide controls"</string>
+    <string name="msg_a2743cab8239" formatted="false">"Show controls"</string>
+    <string name="msg_34da106f1123" formatted="false">"Close full screen"</string>
+    <string name="msg_ddeb18d0c009" formatted="false">"Close player"</string>
+    <string name="msg_4c355c68b96a" formatted="false">"Playing in SaveDrop"</string>
+    <string name="msg_0a641cfca67b" formatted="false">"Couldn’t load the preview"</string>
+    <string name="msg_79c94190d2e7" formatted="false">"The link may have expired or the connection was interrupted."</string>
+    <string name="msg_b0ef1de13922" formatted="false">"Loading video"</string>
+    <string name="msg_fb49831862cd" formatted="false">"Play again"</string>
+    <string name="msg_8f3114f305c4" formatted="false">"Retry playback"</string>
+    <string name="msg_6747e050db77" formatted="false">"Playback unavailable"</string>
+    <string name="msg_f1a5e3a0787b" formatted="false">"Rewind 10 seconds"</string>
+    <string name="msg_cf2c2110b97f" formatted="false">"Forward 10 seconds"</string>
+    <string name="msg_be6ba969a39d" formatted="false">"Unmute"</string>
+    <string name="msg_2de6e8b7c90f" formatted="false">"Exit full screen"</string>
+    <string name="msg_93f2f9113746" formatted="false">"Full screen"</string>
+    <string name="msg_bd0d5ccdc7b2" formatted="false">"Privacy on your device"</string>
+    <string name="msg_2d071b69ba83" formatted="false">"Your history stays on your device. Only the link is used to locate the file."</string>
+    <string name="msg_f26c1c480599" formatted="false">"Only use content you own or have permission to download. SaveDrop is not affiliated with TikTok or X."</string>
+    <string name="msg_f60315d5f455" formatted="false">"Thumbnail unavailable"</string>
+    <string name="msg_c5341f198fc2" formatted="false">"Preview"</string>
+    <string name="msg_172453921fca" formatted="false">"Video and audio"</string>
+    <string name="msg_39336ce350af" formatted="false">"MP4 video"</string>
+    <string name="msg_213e70b1bee3" formatted="false">"Best quality · continues in background"</string>
+    <string name="msg_fe877fb3be09" formatted="false">"Save audio"</string>
+    <string name="msg_9a6b274ef02e" formatted="false">"Audio only · continues in background"</string>
+    <string name="msg_db164690a546" formatted="false">"Copy link"</string>
+    <string name="msg_dd9bdbdc3f1f" formatted="false">"Open original"</string>
+    <string name="msg_fd51ecceba82" formatted="false">"Share saved file"</string>
+    <string name="msg_d6061e246f17" formatted="false">"Save with SaveDrop"</string>
+    <string name="msg_7a0c9db5eeb6" formatted="false">"Analyzing…"</string>
+    <string name="msg_4cdcc6d4b2b0" formatted="false">"Managed by Android"</string>
+    <string name="msg_2a868f9e38e0" formatted="false">"History entries removed: %1$s."</string>
+    <string name="msg_bfd6cb9f4a1f" formatted="false">"Files deleted: %1$s. Not deleted: %2$s."</string>
+    <string name="msg_fd1babe283a6" formatted="false">"TikTok video"</string>
+    <string name="msg_d27612959b4d" formatted="false">"X video"</string>
+    <string name="msg_ef760f134172" formatted="false">"TikTok audio"</string>
+    <string name="msg_8aee5ea4774c" formatted="false">"X audio"</string>
+    <string name="msg_638873413c49" formatted="false">"The app didn’t share a valid text link."</string>
+    <string name="msg_9282a36fb52c" formatted="false">"No valid link was found in the shared content."</string>
+    <string name="msg_7d648067a808" formatted="false">"Couldn’t download the file (HTTP %1$s)."</string>
+    <string name="msg_7a291cb56728" formatted="false">"Couldn’t save the file. Check available storage and permissions."</string>
+    <string name="msg_c2dd2be18b39" formatted="false">"The download received incomplete data."</string>
+    <string name="msg_457eb3e505de" formatted="false">"Couldn’t save the file."</string>
+    <string name="msg_473d27a4aecf" formatted="false">"Download failed"</string>
+    <string name="msg_33d12c81e158" formatted="false">"Download complete"</string>
+    <string name="msg_e7c9237ede84" formatted="false">"%1$s was saved to Downloads/SaveDrop."</string>
+    <string name="msg_f0b99c2ddee3" formatted="false">"Downloading %1$s"</string>
+    <string name="msg_ebe72e613467" formatted="false">"%1$s% · Downloading in background"</string>
+    <string name="msg_822ae6dd01fd" formatted="false">"Preparing background download"</string>
+    <string name="msg_11cbf92d5025" formatted="false">"Progress and results of downloads started in SaveDrop"</string>
+    <string name="msg_70a3eaa2c2c1" formatted="false">"Quick downloads"</string>
+    <string name="msg_7cfca4e69bc7" formatted="false">"Silent progress for downloads shared from TikTok or X"</string>
+    <string name="msg_859249de17ca" formatted="false">"The service returned an invalid download address."</string>
+    <string name="msg_b96d3a1e7b3f" formatted="false">"The service returned an unsafe download address."</string>
+    <string name="msg_383cb986913b" formatted="false">"The file exceeds the 1 GB safety limit."</string>
+    <string name="msg_19ce7a937de7" formatted="false">"Android couldn’t create the download file."</string>
+    <string name="msg_79409f58a501" formatted="false">"The server returned an empty file."</string>
+    <string name="msg_d66e7e163cb6" formatted="false">"The connection ended before the file was complete."</string>
+    <string name="msg_6cc1688788d3" formatted="false">"Android couldn’t open the destination file."</string>
+    <string name="msg_1f30bbf97d03" formatted="false">"Android couldn’t make the downloaded file available."</string>
+    <string name="msg_6efd57453575" formatted="false">"The server returned a page instead of the media file. Analyze the link again."</string>
+    <string name="msg_6907638c19ae" formatted="false">"The server tried to use an insecure connection."</string>
+    <string name="msg_51f8bcb5b2dd" formatted="false">"The address contains credentials that aren’t allowed."</string>
+    <string name="msg_414949a4905b" formatted="false">"The address uses a port that isn’t allowed."</string>
+    <string name="msg_34baddfd546a" formatted="false">"The address points to a local network that isn’t allowed."</string>
+    <string name="msg_d19284cddb71" formatted="false">"The server’s IP address is invalid."</string>
+    <string name="msg_625ca19886c5" formatted="false">"The server returned a redirect without a destination."</string>
+    <string name="msg_ed7eacc5974e" formatted="false">"The server redirected too many times."</string>
+    <string name="msg_5f6e563e02af" formatted="false">"Couldn’t establish a secure connection."</string>
+    <string name="msg_292aaafcd1cc" formatted="false">"The service response is too large."</string>
+    <string name="msg_f0c50639bd0e" formatted="false">"That short link contains credentials that aren’t allowed."</string>
+    <string name="msg_9d34b82b4d62" formatted="false">"Use a TikTok, X or Twitter link."</string>
+    <string name="msg_f0ffb87d78c2" formatted="false">"The short link doesn’t lead to TikTok, X or Twitter."</string>
+    <string name="msg_969ec2f00ead" formatted="false">"Paste a TikTok, X or Twitter link to continue."</string>
+    <string name="msg_03050bc01b0e" formatted="false">"That link isn’t valid."</string>
+    <string name="msg_284b868e8df7" formatted="false">"Use a valid HTTPS link."</string>
+    <string name="msg_f6ada29c74b8" formatted="false">"That link contains credentials that aren’t allowed."</string>
+    <string name="msg_33de014c79b7" formatted="false">"The short link returned HTTP error %1$s."</string>
+    <string name="msg_e158a2b076ed" formatted="false">"The short link redirected to an unsafe address."</string>
+    <string name="msg_806ca15be3ee" formatted="false">"The service returned HTTP error %1$s."</string>
+    <string name="msg_1383d87e4de0" formatted="false">"Couldn’t retrieve the video. It may be private, deleted or restricted."</string>
+    <string name="msg_42de2733b4df" formatted="false">"The service returned no video information."</string>
+    <string name="msg_a10e0be37b4f" formatted="false">"The service returned no safe downloads for this link."</string>
+    <string name="msg_b4d979c6d5b1" formatted="false">"Paste a TikTok link to continue."</string>
+    <string name="msg_ddd5ef4309a8" formatted="false">"Use a valid TikTok HTTPS link."</string>
+    <string name="msg_744d8d5a429b" formatted="false">"That TikTok link contains credentials that aren’t allowed."</string>
+    <string name="msg_ce569724586a" formatted="false">"That X/Twitter link isn’t valid."</string>
+    <string name="msg_3f9ce0293bbe" formatted="false">"Use a valid HTTPS link from x.com or twitter.com."</string>
+    <string name="msg_f269f6ba4048" formatted="false">"That X/Twitter link contains credentials that aren’t allowed."</string>
+    <string name="msg_f2f6d1163b57" formatted="false">"The link must point to an X/Twitter post."</string>
+    <string name="msg_c048275ed421" formatted="false">"The X/Twitter post ID couldn’t be found."</string>
+    <string name="msg_7b3c59997274" formatted="false">"FxTwitter returned no information about the post."</string>
+    <string name="msg_ef5cbf61c094" formatted="false">"The X/Twitter post has no downloadable video."</string>
+    <string name="msg_53a1a73a6beb" formatted="false">"The X/Twitter post is private or restricted."</string>
+    <string name="msg_9bd736e3085c" formatted="false">"The X/Twitter post doesn’t exist or was deleted."</string>
+    <string name="msg_33c58209879d" formatted="false">"X/Twitter is temporarily limiting requests. Try again shortly."</string>
+    <string name="msg_3d21419e345e" formatted="false">"The X/Twitter service returned HTTP error %1$s."</string>
+    <string name="msg_c11a6bf7ca02" formatted="false">"The X/Twitter service returned an empty response."</string>
+    <string name="msg_5ab54a66e1ca" formatted="false">"Couldn’t retrieve the X/Twitter video. The post may be private, have no video or be temporarily restricted."</string>
+    <string name="msg_ff2c8489818b" formatted="false">"X/Twitter returned an invalid video address."</string>
+    <string name="msg_be62e751c7ef" formatted="false">"X/Twitter returned no safe MP4 file."</string>
+    <string name="msg_e82dc8dc5ce1" formatted="false">"X/Twitter couldn’t process that post right now."</string>
+    <string name="msg_ec493527532f" formatted="false">"Couldn’t reach X/Twitter (code %1$s)."</string>
+    <string name="msg_624393cb9da4" formatted="false">"Android found no compatible app to share this file."</string>
+    <string name="msg_916863a34064" formatted="false">"No app is available to open that link."</string>
+    <string name="msg_aee1ed401589" formatted="false">"This entry has no available file."</string>
+    <string name="msg_5a0114b09c78" formatted="false">"Android found no app to open this file."</string>
+    <string name="msg_d9768d1940ef" formatted="false">"The clipboard is empty or Android blocked access."</string>
+    <string name="msg_b0e6d665ae89" formatted="false">"Couldn’t open local history."</string>
+    <string name="msg_3b556a072cbc" formatted="false">"Analysis canceled."</string>
+    <string name="msg_e83e3764ba6d" formatted="false">"Link pasted. It’s ready to analyze."</string>
+    <string name="msg_7e6cd8ff8a37" formatted="false">"Shared link received. Analyzing…"</string>
+    <string name="msg_61ec472d1a4e" formatted="false">"Retrying analysis…"</string>
+    <string name="msg_0ad03d89d257" formatted="false">"Retrieving video from history…"</string>
+    <string name="msg_be578616d7be" formatted="false">"Analyzing the link…"</string>
+    <string name="msg_b663ad0666af" formatted="false">"Video ready. Choose the format to save."</string>
+    <string name="msg_da6e58ed7647" formatted="false">"%1$s video ready to save."</string>
+    <string name="msg_7c6630549c20" formatted="false">"Couldn’t connect to the download service."</string>
+    <string name="msg_c94f0ba61539" formatted="false">"The service is taking a while. Retrying automatically…"</string>
+    <string name="msg_21b48a54ccd0" formatted="false">"The service took too long to respond. Try again."</string>
+    <string name="msg_d9cf1d05c087" formatted="false">"Couldn’t analyze the link."</string>
+    <string name="msg_1eebc921034b" formatted="false">"Couldn’t prepare the download. Analyze the link again."</string>
+    <string name="msg_074273896ce3" formatted="false">"Couldn’t check download status."</string>
+    <string name="msg_e4ff658947fc" formatted="false">"That file is already downloading in the background."</string>
+    <string name="msg_63e29a9ecd1d" formatted="false">"That file isn’t available for this video."</string>
+    <string name="msg_6f4dcb542691" formatted="false">"Download started in background. You can minimize or close SaveDrop."</string>
+    <string name="msg_4a96de933a33" formatted="false">"Active downloads: %1$s. You can close SaveDrop."</string>
+    <string name="msg_d57e3b1c5c5a" formatted="false">"Couldn’t register the download. Try again."</string>
+    <string name="msg_a9a4f513c155" formatted="false">"Local history cleared."</string>
+    <string name="msg_7b9cfc4d90a0" formatted="false">"Couldn’t clear history."</string>
+    <string name="msg_15d4b03e946d" formatted="false">"Entry removed from history."</string>
+    <string name="msg_73dd7c35076e" formatted="false">"Couldn’t remove the selected entries."</string>
+    <string name="msg_bb9b9c1e69df" formatted="false">"Couldn’t delete the selected files."</string>
+    <string name="msg_c73fd2c17e6e" formatted="false">"History was already up to date."</string>
+    <string name="msg_b3ddfe3567d5" formatted="false">"Files checked: %1$s."</string>
+    <string name="msg_dbf15fea5df2" formatted="false">"Files checked: %1$s; changed: %2$s."</string>
+    <string name="msg_da6b0bb353eb" formatted="false">"Couldn’t check file availability."</string>
+    <string name="msg_808923b3e15b" formatted="false">"Couldn’t save playback position."</string>
+    <string name="msg_7a5099904c69" formatted="false">"File located and entry updated."</string>
+    <string name="msg_f0f58fb83852" formatted="false">"Couldn’t open the selected file."</string>
+    <string name="msg_717078bc14ac" formatted="false">"Couldn’t load history."</string>
+    <string name="msg_9e4d543b62b9" formatted="false">"Download complete. Remaining in background: %1$s."</string>
+    <string name="msg_182b8a71fd1d" formatted="false">"Saved to Downloads/SaveDrop as %1$s."</string>
+    <string name="msg_7848a87fc058" formatted="false">"Download complete and saved to Downloads/SaveDrop."</string>
+    <string name="msg_7537de71cb46" formatted="false">"One of the files couldn’t be saved."</string>
+    <string name="msg_d51702fc7215" formatted="false">"A download failed: %1$s"</string>
+    <string name="msg_4841c3b735cc" formatted="false">"Download canceled."</string>
+    <string name="msg_33955f2f5d2e" formatted="false">"Couldn’t complete the operation. Check your connection and try again."</string>
+    <string name="msg_1cf28a71dc51" formatted="false">"Reflections"</string>
+    <string name="msg_4fa63e2bae66" formatted="false">"Lighting"</string>
+    <string name="msg_b63068f316ca" formatted="false">"Shadows"</string>
+    <string name="msg_b803f24d52ed" formatted="false">"Automatic"</string>
+    <string name="msg_d357175cfe89" formatted="false">"Medium"</string>
+    <string name="msg_0b6af7d377da" formatted="false">"Low"</string>
+    <string name="msg_6c884b8b35d2" formatted="false">"Active quality"</string>
+    <string name="msg_16514b36225a" formatted="false">"Automatic mode adapts to performance, battery and temperature."</string>
+    <string name="msg_077d7d55913a" formatted="false">"Video quality"</string>
+    <string name="msg_31e562556e44" formatted="false">"continues in the background"</string>
+    <string name="msg_9964c9822bed" formatted="false">"M4A audio only · continues in the background"</string>
+    <string name="msg_b25b8904f14d" formatted="false">"Share a TikTok, X, or YouTube link to get started"</string>
+    <string name="msg_05f8254042e5" formatted="false">"Download audio only"</string>
+    <string name="msg_3ebc07553f60" formatted="false">"TikTok, X, or YouTube link"</string>
+    <string name="msg_79dd2aab364e" formatted="false">"YouTube engine updated successfully."</string>
+    <string name="msg_42c42d1ecfb0" formatted="false">"The YouTube engine is already up to date."</string>
+    <string name="msg_b3df72cf2ea3" formatted="false">"Couldn’t update the YouTube engine. Check your connection."</string>
+    <string name="msg_7d9384085edf" formatted="false">"YouTube engine"</string>
+    <string name="msg_daaedbe57b0f" formatted="false">"Local yt-dlp extractor with QuickJS and FFmpeg"</string>
+    <string name="msg_2599e434ffcf" formatted="false">"Built-in"</string>
+    <string name="msg_18f7eb363925" formatted="false">"Updating engine…"</string>
+    <string name="msg_b0877328f706" formatted="false">"Check for yt-dlp update"</string>
+    <string name="msg_58054e669808" formatted="false">"Simple downloads with built-in playback, iOS animations, and adaptive Liquid Glass."</string>
+    <string name="msg_2b49ba09dc85" formatted="false">"Live preview"</string>
+    <string name="msg_173efbe753ab" formatted="false">"Save videos from TikTok, X, and YouTube with a link. Simple, direct, and hassle-free."</string>
+    <string name="msg_f7e790138f3c" formatted="false">"Use a TikTok, X, or YouTube link."</string>
+    <string name="msg_2f9f7e457639" formatted="false">"The short link doesn’t point to TikTok, X, or YouTube."</string>
+    <string name="msg_c6f742d514d3" formatted="false">"Paste a TikTok, X, or YouTube link to continue."</string>
+    <string name="msg_aca674a04cf1" formatted="false">"That YouTube link isn’t valid."</string>
+    <string name="msg_ff3e60a6a6f8" formatted="false">"Use a valid YouTube link."</string>
+    <string name="msg_0cb2fd7222a1" formatted="false">"Use the direct link to a YouTube video, Short, or livestream."</string>
+    <string name="msg_7bf4d73a2b36" formatted="false">"An Android context is required to analyze YouTube."</string>
+    <string name="msg_45cce660437b" formatted="false">"YouTube video"</string>
+    <string name="msg_e7eb7b237a1d" formatted="false">"This YouTube video is private and can’t be downloaded."</string>
+    <string name="msg_bda2b55c69a3" formatted="false">"This YouTube video is unavailable or has been removed."</string>
+    <string name="msg_d2a422a322e9" formatted="false">"YouTube requires account verification for this video."</string>
+    <string name="msg_880e83d79cac" formatted="false">"YouTube temporarily rate-limited requests from your network. Try again later."</string>
+    <string name="msg_180495b5b43c" formatted="false">"There isn’t enough space on your device to save this file."</string>
+    <string name="msg_234856df8864" formatted="false">"Couldn’t connect to YouTube. Check your internet connection."</string>
+    <string name="msg_86ae5f54174b" formatted="false">"Couldn’t process the YouTube link. Update the yt-dlp engine in Settings if this continues."</string>
+    <string name="msg_0951be858adc" formatted="false">"The final file wasn’t created after downloading."</string>
+    <string name="msg_f6ca822407fe" formatted="false">"The downloaded file was empty."</string>
+    <string name="quick_share_label">Save with SaveDrop</string>
+</resources>
