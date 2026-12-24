@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -22,6 +23,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +74,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +106,8 @@ import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
 import com.angel.savedrop.ui.components.RecentSection
 import com.angel.savedrop.ui.components.ResultSection
+import com.angel.savedrop.ui.theme.CanvasDark
+import com.angel.savedrop.ui.theme.CanvasLight
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionSlow
@@ -109,7 +115,9 @@ import com.angel.savedrop.ui.theme.MotionEasingEmphasized
 import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
 import com.angel.savedrop.ui.theme.smoothPress
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,6 +128,12 @@ fun SaveDropApp(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
+    val themeTransitionScope = rememberCoroutineScope()
+    val themeOverlayAlpha = remember { Animatable(0f) }
+    val themeContentScale = remember { Animatable(1f) }
+    var themeOverlayColor by remember { mutableStateOf(if (isDark) CanvasDark else CanvasLight) }
+    var isThemeTransitionRunning by remember { mutableStateOf(false) }
+
     val themeIconRotation by animateFloatAsState(
         targetValue = if (isDark) 180f else 0f,
         animationSpec = spring(
@@ -169,8 +183,69 @@ fun SaveDropApp(
     }
     val onSelectRecent = remember(viewModel) { { item: RecentVideo -> viewModel.selectRecent(item) } }
     val onClearHistory = remember(viewModel) { { viewModel.clearHistory() } }
-    val onToggleTheme = remember(viewModel, isDark) {
-        { viewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK) }
+    val onToggleTheme = remember(viewModel, isDark, themeTransitionScope) {
+        {
+            if (!isThemeTransitionRunning) {
+                val targetMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
+                themeOverlayColor = if (targetMode == ThemeMode.DARK) CanvasDark else CanvasLight
+
+                themeTransitionScope.launch {
+                    isThemeTransitionRunning = true
+
+                    // A single full-window wash covers the complete old interface. It is rendered
+                    // as one GPU layer, so cards, text, buttons and the player never animate at
+                    // different speeds.
+                    coroutineScope {
+                        launch {
+                            themeOverlayAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = THEME_COVER_MS,
+                                    easing = MotionEasingStandard,
+                                ),
+                            )
+                        }
+                        launch {
+                            themeContentScale.animateTo(
+                                targetValue = THEME_HIDDEN_SCALE,
+                                animationSpec = tween(
+                                    durationMillis = THEME_COVER_MS,
+                                    easing = MotionEasingStandard,
+                                ),
+                            )
+                        }
+                    }
+
+                    // The palette swaps only while the wash is fully opaque. After Compose commits
+                    // that frame, the new interface is revealed as one synchronized surface.
+                    viewModel.setThemeMode(targetMode)
+                    withFrameNanos { }
+
+                    coroutineScope {
+                        launch {
+                            themeOverlayAlpha.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(
+                                    durationMillis = THEME_REVEAL_MS,
+                                    easing = MotionEasingEmphasized,
+                                ),
+                            )
+                        }
+                        launch {
+                            themeContentScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(
+                                    dampingRatio = 0.9f,
+                                    stiffness = 460f,
+                                ),
+                            )
+                        }
+                    }
+
+                    isThemeTransitionRunning = false
+                }
+            }
+        }
     }
     val onShareApp = remember(context) {
         {
@@ -201,10 +276,20 @@ fun SaveDropApp(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = themeContentScale.value
+                    scaleY = themeContentScale.value
+                },
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
             TopAppBar(
                 title = {
                     Row(
@@ -231,7 +316,10 @@ fun SaveDropApp(
                     }
                 },
                 actions = {
-                    FilledTonalIconButton(onClick = onToggleTheme) {
+                    FilledTonalIconButton(
+                        onClick = onToggleTheme,
+                        enabled = !isThemeTransitionRunning,
+                    ) {
                         Box(
                             modifier = Modifier.graphicsLayer {
                                 rotationZ = themeIconRotation
@@ -352,6 +440,14 @@ fun SaveDropApp(
                 item(key = "footer", contentType = "static") { Footer() }
             }
         }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = themeOverlayAlpha.value }
+                .background(themeOverlayColor),
+        )
     }
 }
 
@@ -668,3 +764,6 @@ private fun FeedbackMessage(error: String, notice: String) {
 }
 
 private const val RESULT_ITEM_BASE_INDEX = 2
+private const val THEME_COVER_MS = 175
+private const val THEME_REVEAL_MS = 310
+private const val THEME_HIDDEN_SCALE = 0.996f

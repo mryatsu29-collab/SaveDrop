@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -374,8 +373,8 @@ private fun DownloadAction(
         primary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
-    val container by animateColorAsState(targetContainer, tween(MotionMedium, easing = MotionEasingStandard), label = "downloadContainer")
-    val contentColor by animateColorAsState(targetContentColor, tween(MotionMedium, easing = MotionEasingStandard), label = "downloadContent")
+    val container = targetContainer
+    val contentColor = targetContentColor
     val interactionSource = remember { MutableInteractionSource() }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {

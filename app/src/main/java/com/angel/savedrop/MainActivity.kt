@@ -15,7 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,12 +73,11 @@ class MainActivity : ComponentActivity() {
             val state by saveDropViewModel.uiState.collectAsStateWithLifecycle()
             SaveDropTheme(mode = state.themeMode) {
                 val surfaceColor = MaterialTheme.colorScheme.surface
-                val backgroundColor = MaterialTheme.colorScheme.background
                 val useDarkSystemIcons = surfaceColor.luminance() > 0.5f
 
                 SideEffect {
-                    window.statusBarColor = surfaceColor.toArgb()
-                    window.navigationBarColor = backgroundColor.toArgb()
+                    window.statusBarColor = android.graphics.Color.TRANSPARENT
+                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = useDarkSystemIcons
                         isAppearanceLightNavigationBars = useDarkSystemIcons
