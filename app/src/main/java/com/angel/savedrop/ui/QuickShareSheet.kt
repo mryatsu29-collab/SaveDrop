@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,6 +47,7 @@ import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.DownloadWorkContract
 import com.angel.savedrop.data.MediaType
+import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.RemoteImage
 import com.angel.savedrop.ui.motion.*
@@ -66,6 +69,7 @@ fun QuickShareSheet(
     val outcomes by viewModel.downloadOutcomes.collectAsStateWithLifecycle()
     var queuedKey by rememberSaveable(state.url) { mutableStateOf<String?>(null) }
     var waitingPermission by rememberSaveable { mutableStateOf(false) }
+    var pendingMediaType by rememberSaveable { mutableStateOf(MediaType.VIDEO) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(queuedKey) { queuedKey?.let(viewModel::trackDownload) }
     val visibility = remember { MotionTransitionState(false).apply { targetState = true } }
@@ -80,39 +84,41 @@ fun QuickShareSheet(
     }
     BackHandler { close() }
 
-    fun queue() {
+    fun queue(mediaType: MediaType = pendingMediaType) {
         val video = state.video ?: return
-        if (viewModel.download(MediaType.VIDEO, fromQuickShare = true)) {
-            queuedKey = DownloadWorkContract.downloadKey(video.platform, video.id, MediaType.VIDEO)
+        if (viewModel.download(mediaType, fromQuickShare = true)) {
+            queuedKey = DownloadWorkContract.downloadKey(video.platform, video.id, mediaType)
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (waitingPermission) queue()
+        if (waitingPermission) queue(pendingMediaType)
         waitingPermission = false
     }
-    fun download() {
+    fun download(mediaType: MediaType = MediaType.VIDEO) {
+        pendingMediaType = mediaType
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             waitingPermission = true
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else queue()
+        } else queue(mediaType)
     }
 
     val outcome = queuedKey?.let(outcomes::get)
+    val outcomeError = outcome?.error
     val progress = queuedKey?.let(downloads::get)
     val active = queuedKey != null && outcome == null
     val message = when {
         outcome?.file != null -> tr("Guardado en Descargas/SaveDrop")
         outcome?.cancelled == true -> tr("Descarga cancelada")
-        !outcome?.error.isNullOrBlank() -> localizedMessage(outcome!!.error, unknownError = true)
+        !outcomeError.isNullOrBlank() -> localizedMessage(outcomeError, unknownError = true)
         active && progress != null -> tr("Descargando · %1\$s%", progress)
         active -> tr("En cola · esperando conexión o preparando el archivo")
         state.error.isNotBlank() -> localizedMessage(state.error, unknownError = true)
         state.isLoading -> localizedMessage(state.notice).ifBlank { tr("Obteniendo información del enlace…") }
         state.video != null -> tr("Listo para guardar en tu dispositivo")
-        else -> tr("Comparte un enlace de TikTok o X para comenzar")
+        else -> tr("Comparte un enlace de TikTok, X o YouTube para comenzar")
     }
     val title = when {
         outcome?.file != null -> tr("Descarga completada")
@@ -164,7 +170,31 @@ fun QuickShareSheet(
                             color = if (!outcome?.error.isNullOrBlank() || state.error.isNotBlank())
                                 scheme.error else scheme.onSurfaceVariant)
                     }
-                    state.video?.let { SharePreview(it) }
+                    state.video?.let { video ->
+                        SharePreview(video)
+                        if (video.platform == SourcePlatform.YOUTUBE &&
+                            video.qualityOptions.isNotEmpty() &&
+                            !active &&
+                            outcome?.file == null
+                        ) {
+                            val activeQuality = video.qualityOptions.firstOrNull { it.id == state.selectedQualityId }
+                                ?: video.qualityOptions.first()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                video.qualityOptions.forEach { option ->
+                                    FilterChip(
+                                        selected = option.id == activeQuality.id,
+                                        onClick = { viewModel.selectQuality(option.id) },
+                                        label = { Text(option.label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (state.isLoading || active) {
                         if (active && progress != null) {
                             LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -185,12 +215,23 @@ fun QuickShareSheet(
                         }
                         state.video != null -> {
                             val interaction = remember { MutableInteractionSource() }
-                            Button(onClick = ::download, enabled = !waitingPermission,
+                            Button(onClick = { download(MediaType.VIDEO) }, enabled = !waitingPermission,
                                 interactionSource = interaction,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).motionPress(interaction)) {
                                 Icon(Icons.Rounded.Download, null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (outcome != null) tr("Reintentar descarga") else tr("Descargar video"))
+                            }
+                            if (state.video.audioUrl.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = { download(MediaType.AUDIO) },
+                                    enabled = !waitingPermission,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) {
+                                    Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(tr("Descargar solo audio"))
+                                }
                             }
                         }
                         state.error.isNotBlank() -> {

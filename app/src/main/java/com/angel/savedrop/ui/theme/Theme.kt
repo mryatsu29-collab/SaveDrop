@@ -13,8 +13,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.ui.motion.MotionEngineHost
+import com.angel.savedrop.ui.motion.MotionPreference
 import com.angel.savedrop.ui.motion.MotionRuntime
 import com.angel.savedrop.i18n.AppLocaleHost
+import ui.feice.mochi.anim.LocalMochiReduceMotion
+import ui.feice.mochi.anim.MochiMotions
+import ui.feice.mochi.ios.IosPalette
+import ui.feice.mochi.ios.LocalIosPalette
+import ui.feice.mochi.ios.iosColorScheme
+import ui.feice.mochi.ios.iosMaterials
+import ui.feice.mochi.theme.MochiGraphics
+import ui.feice.mochi.theme.MochiGraphicsLevel
+import ui.feice.mochi.theme.MochiMotionScheme
 
 private val LightColors = lightColorScheme(
     primary = BrandBlue,
@@ -110,14 +120,36 @@ private fun SaveDropMaterialTheme(
     val target = if (darkTheme) DarkColors else LightColors
     val visualSettings = rememberVisualSettingsPreference()
     val effectiveQuality = rememberEffectiveGlassQuality(visualSettings)
-    SideEffect { MotionRuntime.preference = visualSettings.motionPreference }
+    SideEffect {
+        MotionRuntime.preference = visualSettings.motionPreference
+        MochiGraphics.level = when (effectiveQuality) {
+            LiquidGlassQuality.POWER_SAVER,
+            LiquidGlassQuality.BALANCED -> MochiGraphicsLevel.Mid
+            LiquidGlassQuality.HIGH,
+            LiquidGlassQuality.AUTO -> MochiGraphicsLevel.High
+            LiquidGlassQuality.ULTRA -> MochiGraphicsLevel.Extra
+        }
+    }
 
-    CompositionLocalProvider(LocalVisualSettings provides visualSettings, LocalGlassQuality provides effectiveQuality) {
-        MaterialTheme(
-            colorScheme = target,
-            typography = SaveDropTypography,
-            shapes = SaveDropShapes,
-            content = content,
-        )
+    val glassActive = effectiveQuality != LiquidGlassQuality.POWER_SAVER
+    ui.feice.mochi.theme.MochiTheme(
+        colors = iosColorScheme(darkTheme),
+        motionScheme = MochiMotionScheme(menu = MochiMotions.Ios26),
+        systemBarAppearance = false,
+        materials = iosMaterials(glassActive, glassActive),
+    ) {
+        CompositionLocalProvider(
+            LocalIosPalette provides if (darkTheme) IosPalette.Dark else IosPalette.Light,
+            LocalMochiReduceMotion provides (visualSettings.motionPreference != MotionPreference.FULL),
+            LocalVisualSettings provides visualSettings,
+            LocalGlassQuality provides effectiveQuality,
+        ) {
+            MaterialTheme(
+                colorScheme = target,
+                typography = SaveDropTypography,
+                shapes = SaveDropShapes,
+                content = content,
+            )
+        }
     }
 }

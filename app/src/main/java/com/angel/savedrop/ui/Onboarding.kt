@@ -31,7 +31,7 @@ private data class WelcomeStep(val title: String, val body: String, val icon: Im
     val supportingIcon: ImageVector)
 
 private val welcomeSteps = listOf(
-    WelcomeStep("Tus videos, a mano", "Guarda videos de TikTok y X con un enlace. Simple, directo y sin complicaciones.", Icons.Rounded.Download, Icons.Rounded.Movie),
+    WelcomeStep("Tus videos, a mano", "Guarda videos de TikTok, X y YouTube con un enlace. Simple, directo y sin complicaciones.", Icons.Rounded.Download, Icons.Rounded.Movie),
     WelcomeStep("Comparte o pega", "Envía un enlace a SaveDrop desde Compartir o pégalo en Inicio. Nosotros lo analizamos.", Icons.Rounded.Share, Icons.Rounded.Link),
     WelcomeStep("Descarga y vuelve a verlo", "Elige descargar. Sigue el progreso y encuentra tus archivos en Historial, incluso después de cerrar la app.", Icons.Rounded.History, Icons.Rounded.PlayArrow),
     WelcomeStep("Simple. Local. A tu manera.", "Tu historial se queda en tu dispositivo. Ajusta idioma, apariencia y movimiento en Configuración. Guarda solo contenido propio o autorizado.", Icons.Rounded.Shield, Icons.Rounded.Settings),

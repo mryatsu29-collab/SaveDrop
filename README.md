@@ -1,8 +1,8 @@
-# SaveDrop 5.0.2 · Animaciones y mensajes de error
+# SaveDrop 5.1.0 · YouTube y selección de calidad
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-Se ajustan las animaciones de los botones de análisis y de tema, así como la presentación de errores.
+Se incorpora el análisis de enlaces de YouTube con selección de calidad y se integran animaciones y menús de Mochi.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 
@@ -12,7 +12,7 @@ Descarga el código de esta etiqueta, abre la carpeta que contiene `settings.gra
 
 | Android | Valor |
 | --- | --- |
-| `versionName` | `5.0.2` |
-| `versionCode` | `56` |
+| `versionName` | `5.1.0` |
+| `versionCode` | `57` |
 
 El código propio de SaveDrop se distribuye bajo [GPLv3](LICENSE). Consulta también los [avisos de terceros](THIRD-PARTY-LICENSES.md).

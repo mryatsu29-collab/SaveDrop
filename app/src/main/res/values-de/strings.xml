@@ -350,5 +350,39 @@
     <string name="msg_0b6af7d377da" formatted="false">"Niedrig"</string>
     <string name="msg_6c884b8b35d2" formatted="false">"Aktive Qualität"</string>
     <string name="msg_16514b36225a" formatted="false">"Der automatische Modus passt sich an Leistung, Akku und Temperatur an."</string>
+    <string name="msg_077d7d55913a" formatted="false">"Videoqualität"</string>
+    <string name="msg_31e562556e44" formatted="false">"läuft im Hintergrund weiter"</string>
+    <string name="msg_9964c9822bed" formatted="false">"Nur M4A-Audio · läuft im Hintergrund weiter"</string>
+    <string name="msg_b25b8904f14d" formatted="false">"Teile einen TikTok-, X- oder YouTube-Link, um zu starten"</string>
+    <string name="msg_05f8254042e5" formatted="false">"Nur Audio herunterladen"</string>
+    <string name="msg_3ebc07553f60" formatted="false">"TikTok-, X- oder YouTube-Link"</string>
+    <string name="msg_79dd2aab364e" formatted="false">"YouTube-Engine erfolgreich aktualisiert."</string>
+    <string name="msg_42c42d1ecfb0" formatted="false">"Die YouTube-Engine ist bereits auf dem neuesten Stand."</string>
+    <string name="msg_b3df72cf2ea3" formatted="false">"Die YouTube-Engine konnte nicht aktualisiert werden. Prüfe deine Verbindung."</string>
+    <string name="msg_7d9384085edf" formatted="false">"YouTube-Engine"</string>
+    <string name="msg_daaedbe57b0f" formatted="false">"Lokaler yt-dlp-Extraktor mit QuickJS und FFmpeg"</string>
+    <string name="msg_2599e434ffcf" formatted="false">"Integriert"</string>
+    <string name="msg_18f7eb363925" formatted="false">"Engine wird aktualisiert…"</string>
+    <string name="msg_b0877328f706" formatted="false">"Nach yt-dlp-Update suchen"</string>
+    <string name="msg_58054e669808" formatted="false">"Einfache Downloads mit integriertem Player, iOS-Animationen und anpassbarem Liquid Glass."</string>
+    <string name="msg_2b49ba09dc85" formatted="false">"Live-Vorschau"</string>
+    <string name="msg_173efbe753ab" formatted="false">"Speichere Videos von TikTok, X und YouTube über einen Link. Einfach, direkt und unkompliziert."</string>
+    <string name="msg_f7e790138f3c" formatted="false">"Verwende einen TikTok-, X- oder YouTube-Link."</string>
+    <string name="msg_2f9f7e457639" formatted="false">"Der Kurzlink führt nicht zu TikTok, X oder YouTube."</string>
+    <string name="msg_c6f742d514d3" formatted="false">"Füge einen TikTok-, X- oder YouTube-Link ein, um fortzufahren."</string>
+    <string name="msg_aca674a04cf1" formatted="false">"Dieser YouTube-Link ist nicht gültig."</string>
+    <string name="msg_ff3e60a6a6f8" formatted="false">"Verwende einen gültigen YouTube-Link."</string>
+    <string name="msg_0cb2fd7222a1" formatted="false">"Verwende den direkten Link zu einem YouTube-Video, Short oder Livestream."</string>
+    <string name="msg_7bf4d73a2b36" formatted="false">"Zum Analysieren von YouTube ist ein Android-Kontext erforderlich."</string>
+    <string name="msg_45cce660437b" formatted="false">"YouTube-Video"</string>
+    <string name="msg_e7eb7b237a1d" formatted="false">"Dieses YouTube-Video ist privat und kann nicht heruntergeladen werden."</string>
+    <string name="msg_bda2b55c69a3" formatted="false">"Dieses YouTube-Video ist nicht verfügbar oder wurde entfernt."</string>
+    <string name="msg_d2a422a322e9" formatted="false">"YouTube erfordert eine Kontoverifizierung für dieses Video."</string>
+    <string name="msg_880e83d79cac" formatted="false">"YouTube hat Anfragen aus deinem Netzwerk vorübergehend begrenzt. Versuche es später erneut."</string>
+    <string name="msg_180495b5b43c" formatted="false">"Nicht genügend Speicherplatz auf dem Gerät zum Speichern dieser Datei."</string>
+    <string name="msg_234856df8864" formatted="false">"Verbindung zu YouTube fehlgeschlagen. Prüfe deine Internetverbindung."</string>
+    <string name="msg_86ae5f54174b" formatted="false">"Der YouTube-Link konnte nicht verarbeitet werden. Aktualisiere ggf. die yt-dlp-Engine in den Einstellungen."</string>
+    <string name="msg_0951be858adc" formatted="false">"Die endgültige Datei wurde nach dem Download nicht erstellt."</string>
+    <string name="msg_f6ca822407fe" formatted="false">"Die heruntergeladene Datei ist leer."</string>
     <string name="quick_share_label">Mit SaveDrop speichern</string>
 </resources>

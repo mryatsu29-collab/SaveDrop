@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +59,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.angel.savedrop.data.MediaQualityOption
+import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
@@ -71,6 +74,8 @@ import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
 @Composable
 internal fun ResultSection(
     video: VideoData,
+    selectedQualityId: String = "",
+    onSelectQuality: (String) -> Unit = {},
     videoDownloading: Boolean,
     videoDownloadProgress: Int?,
     audioDownloading: Boolean,
@@ -137,6 +142,8 @@ internal fun ResultSection(
                         )
                         ResultDetails(
                             video = video,
+                            selectedQualityId = selectedQualityId,
+                            onSelectQuality = onSelectQuality,
                             videoDownloading = videoDownloading,
                             videoDownloadProgress = videoDownloadProgress,
                             audioDownloading = audioDownloading,
@@ -162,6 +169,8 @@ internal fun ResultSection(
                         )
                         ResultDetails(
                             video = video,
+                            selectedQualityId = selectedQualityId,
+                            onSelectQuality = onSelectQuality,
                             videoDownloading = videoDownloading,
                             videoDownloadProgress = videoDownloadProgress,
                             audioDownloading = audioDownloading,
@@ -183,6 +192,8 @@ internal fun ResultSection(
 @Composable
 private fun ResultDetails(
     video: VideoData,
+    selectedQualityId: String,
+    onSelectQuality: (String) -> Unit,
     videoDownloading: Boolean,
     videoDownloadProgress: Int?,
     audioDownloading: Boolean,
@@ -194,6 +205,9 @@ private fun ResultDetails(
     onShareFile: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val activeQuality: MediaQualityOption? = remember(video.qualityOptions, selectedQualityId) {
+        video.qualityOptions.firstOrNull { it.id == selectedQualityId } ?: video.qualityOptions.firstOrNull()
+    }
     Column(
         modifier = modifier.padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp),
@@ -224,11 +238,49 @@ private fun ResultDetails(
             )
         }
 
+        if (video.platform == SourcePlatform.YOUTUBE && video.qualityOptions.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = tr("Calidad del video"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    video.qualityOptions.forEach { option ->
+                        val selected = option.id == activeQuality?.id
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectQuality(option.id) },
+                            label = {
+                                Text(
+                                    if (option.detail.isNotBlank()) {
+                                        "${option.label} · ${option.detail}"
+                                    } else {
+                                        option.label
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+        val videoSubtitle = if (video.platform == SourcePlatform.YOUTUBE && activeQuality != null) {
+            "${activeQuality.label} · ${tr("continúa en segundo plano")}"
+        } else {
+            tr("Mejor calidad · continúa en segundo plano")
+        }
         DownloadAction(
             title = tr("Guardar video"),
-            subtitle = tr("Mejor calidad · continúa en segundo plano"),
+            subtitle = videoSubtitle,
             icon = Icons.Rounded.Download,
             isLoading = videoDownloading,
             progress = videoDownloadProgress,
@@ -237,10 +289,15 @@ private fun ResultDetails(
             onClick = onDownloadVideo,
         )
 
+        val audioSubtitle = if (video.platform == SourcePlatform.YOUTUBE) {
+            tr("Solo audio M4A · continúa en segundo plano")
+        } else {
+            tr("Solo audio · continúa en segundo plano")
+        }
         if (video.audioUrl.isNotBlank()) {
             DownloadAction(
                 title = tr("Guardar audio"),
-                subtitle = tr("Solo audio · continúa en segundo plano"),
+                subtitle = audioSubtitle,
                 icon = Icons.Rounded.MusicNote,
                 isLoading = audioDownloading,
                 progress = audioDownloadProgress,

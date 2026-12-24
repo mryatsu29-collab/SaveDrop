@@ -8,8 +8,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
-import android.os.Looper
+import android.os.HandlerThread
 import android.os.PowerManager
+import android.os.Process
 import android.view.FrameMetrics
 import android.view.Window
 import androidx.compose.runtime.*
@@ -117,18 +118,22 @@ internal fun rememberEffectiveGlassQuality(settings: VisualSettings): LiquidGlas
     val governor = remember(ceiling) { GlassQualityGovernor(ceiling) }
     var adaptive by remember(governor) { mutableStateOf(governor.quality) }
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
-    var saving by remember { mutableStateOf(power.isPowerSaveMode) }
-    var thermal by remember { mutableIntStateOf(power.currentThermalStatus) }
-    DisposableEffect(lifecycle, window, settings.quality) {
+    var saving by remember { mutableStateOf(power?.isPowerSaveMode == true) }
+    var thermal by remember { mutableIntStateOf(power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE) }
+    val refreshHz = remember(window) {
+        window?.decorView?.display?.refreshRate?.coerceAtLeast(30f) ?: 60f
+    }
+    DisposableEffect(lifecycle, window, settings.quality, refreshHz) {
         var attached = false
+        var metricsThread: HandlerThread? = null
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
-                val hz = window?.decorView?.display?.refreshRate?.coerceAtLeast(30f) ?: 60f
-                // Window frame pacing may differ from the panel's nominal 120 Hz mode.
                 val deadline = if (Build.VERSION.SDK_INT >= 31) metrics.getMetric(FrameMetrics.DEADLINE) else 0L
-                val budget = deadline.takeIf { it > 0L } ?: (1_000_000_000.0 / hz).toLong()
+                val budget = deadline.takeIf { it > 0L } ?: (1_000_000_000.0 / refreshHz).toLong()
                 val next = governor.sample(metrics.getMetric(FrameMetrics.TOTAL_DURATION), budget)
-                if (next != adaptive) adaptive = next
+                if (next != adaptive) {
+                    context.mainExecutor.execute { adaptive = next }
+                }
             }
         }
         fun sync() {
@@ -136,20 +141,29 @@ internal fun rememberEffectiveGlassQuality(settings: VisualSettings): LiquidGlas
                 settings.quality == LiquidGlassQuality.AUTO && window != null
             if (active && !attached) {
                 governor.resetWindow()
-                window?.addOnFrameMetricsAvailableListener(listener, Handler(Looper.getMainLooper()))
-                attached = true
+                val thread = metricsThread ?: HandlerThread(
+                    "savedrop-frame-metrics",
+                    Process.THREAD_PRIORITY_BACKGROUND,
+                ).apply { start() }.also { metricsThread = it }
+                val attachedOk = runCatching {
+                    window?.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
+                }.isSuccess
+                if (attachedOk) attached = true
             } else if (!active && attached) {
-                window?.removeOnFrameMetricsAvailableListener(listener); attached = false
+                runCatching { window?.removeOnFrameMetricsAvailableListener(listener) }
+                attached = false
             }
         }
         val observer = LifecycleEventObserver { _, _ -> sync() }
         lifecycle.addObserver(observer); sync()
         onDispose {
             lifecycle.removeObserver(observer)
-            if (attached) window?.removeOnFrameMetricsAvailableListener(listener)
+            if (attached) runCatching { window?.removeOnFrameMetricsAvailableListener(listener) }
+            metricsThread?.quitSafely()
         }
     }
     DisposableEffect(power, context) {
+        if (power == null) return@DisposableEffect onDispose { }
         val thermalListener = PowerManager.OnThermalStatusChangedListener { thermal = it }
         power.addThermalStatusListener(context.mainExecutor, thermalListener)
         val receiver = object : BroadcastReceiver() {

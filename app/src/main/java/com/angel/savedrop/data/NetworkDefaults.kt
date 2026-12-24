@@ -19,7 +19,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 
 internal object NetworkDefaults {
-    const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/4.1"
+    const val USER_AGENT = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 SaveDrop/5.1"
     const val MAX_REDIRECTS = 6
 
     val dispatcher: CoroutineDispatcher

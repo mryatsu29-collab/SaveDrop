@@ -31,7 +31,17 @@ enum class HistorySort {
 enum class SourcePlatform(val displayName: String) {
     TIKTOK("TikTok"),
     X("X / Twitter"),
+    YOUTUBE("YouTube"),
 }
+
+@Immutable
+data class MediaQualityOption(
+    val id: String,
+    val label: String,
+    val detail: String = "",
+    val formatSelector: String,
+    val maxHeight: Int = 0,
+)
 
 @Immutable
 data class Author(
@@ -61,6 +71,7 @@ data class VideoData(
     val author: Author,
     val stats: VideoStats,
     val platform: SourcePlatform = SourcePlatform.TIKTOK,
+    val qualityOptions: List<MediaQualityOption> = emptyList(),
 )
 
 @Immutable
@@ -99,6 +110,7 @@ data class AppUiState(
     val error: String = "",
     val notice: String = "",
     val video: VideoData? = null,
+    val selectedQualityId: String = "",
     val lastDownloadedFile: DownloadedFile? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )

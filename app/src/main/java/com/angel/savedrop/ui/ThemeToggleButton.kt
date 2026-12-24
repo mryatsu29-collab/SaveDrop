@@ -17,6 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.angel.savedrop.ui.motion.MotionTokens
+import com.angel.savedrop.ui.motion.motionSpring
+import com.angel.savedrop.ui.motion.motionTween
 import com.angel.savedrop.ui.theme.backdropBlur
 
 /** The same rotation, scale and icon transition in Home and History. */
@@ -26,11 +29,13 @@ internal fun ThemeToggleButton(dark: Boolean, onClick: () -> Unit) {
     val pressed = interaction.collectIsPressedAsState()
     val rotation = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (dark) 180f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(SystemMotion.duration(240)), label = "themeIconRotation",
+        animationSpec = motionSpring<Float>(),
+        label = "themeIconRotation",
     )
     val scale = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (pressed.value) 0.94f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(SystemMotion.duration(120)), label = "themeIconPress",
+        animationSpec = motionSpring<Float>(snappy = true),
+        label = "themeIconPress",
     )
     IconButton(
         onClick = onClick,
@@ -41,7 +46,8 @@ internal fun ThemeToggleButton(dark: Boolean, onClick: () -> Unit) {
         Box(Modifier.graphicsLayer { rotationZ = rotation.value; scaleX = scale.value; scaleY = scale.value }, contentAlignment = Alignment.Center) {
             androidx.compose.animation.Crossfade(
                 targetState = dark,
-                animationSpec = androidx.compose.animation.core.tween(SystemMotion.duration(180)), label = "themeIcon",
+                animationSpec = motionTween(MotionTokens.Standard),
+                label = "themeIcon",
             ) {
                 Icon(
                     if (it) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,

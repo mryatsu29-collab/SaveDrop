@@ -68,5 +68,32 @@ class SocialVideoApiTest {
         assertThrows(IllegalArgumentException::class.java) {
             api.normalizeUrl("https://x.com/home")
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            api.normalizeUrl("http://example.com/video")
+        }
+    }
+
+    @Test
+    fun supportsYouTubeLinksAndPromotesKnownHttpHostsToHttps() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            api.normalizeUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            api.normalizeUrl("https://youtube.com/shorts/dQw4w9WgXcQ"),
+        )
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            api.normalizeUrl("http://youtu.be/dQw4w9WgXcQ"),
+        )
+        assertEquals(
+            "https://x.com/usuario/status/1234567890123456789",
+            api.normalizeUrl("http://x.com/usuario/status/1234567890123456789"),
+        )
+        assertEquals(
+            "https://www.tiktok.com/@usuario/video/1234567890",
+            api.normalizeUrl("http://www.tiktok.com/@usuario/video/1234567890"),
+        )
     }
 }

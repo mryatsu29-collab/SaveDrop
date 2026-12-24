@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.content.edit
@@ -38,9 +39,10 @@ data class AvailabilityRefreshResult(
  * All public operations are intended for an IO dispatcher.
  */
 class DownloadHistoryRepository private constructor(context: Context) {
-    private val contentResolver = context.applicationContext.contentResolver
-    private val database = DownloadHistoryDatabase(context.applicationContext)
-    private val preferences = context.applicationContext.getSharedPreferences(
+    private val appContext = context.applicationContext
+    private val contentResolver = appContext.contentResolver
+    private val database = DownloadHistoryDatabase(appContext)
+    private val preferences = appContext.getSharedPreferences(
         PREFERENCES_NAME,
         Context.MODE_PRIVATE,
     )
@@ -244,23 +246,36 @@ class DownloadHistoryRepository private constructor(context: Context) {
         var deleted = 0
         var failed = 0
         val removedIds = mutableListOf<Long>()
+        val missingIds = mutableListOf<Long>()
         selected.forEach { record ->
             if (record.mediaUri.isBlank()) {
-                failed++
+                if (removeRecords) removedIds += record.id else failed++
                 return@forEach
             }
+            val uri = record.mediaUri.toUri()
             val removed = runCatching {
-                contentResolver.delete(record.mediaUri.toUri(), null, null) > 0
+                contentResolver.delete(uri, null, null) > 0
             }.getOrDefault(false)
             if (removed) {
                 deleted++
                 removedIds += record.id
-            } else failed++
+            } else if (checkAvailability(uri) == FileAvailability.MISSING) {
+                if (removeRecords) {
+                    deleted++
+                    removedIds += record.id
+                } else {
+                    missingIds += record.id
+                    failed++
+                }
+            } else {
+                failed++
+            }
         }
         if (removeRecords) {
             removeRecords(removedIds)
-        } else if (removedIds.isNotEmpty()) {
-            markMissing(removedIds)
+        } else {
+            val toMarkMissing = (removedIds + missingIds).distinct()
+            if (toMarkMissing.isNotEmpty()) markMissing(toMarkMissing)
         }
         return DeleteResult(deleted, failed)
     }
@@ -577,6 +592,34 @@ class DownloadHistoryRepository private constructor(context: Context) {
                     duration = cursor.long(MediaStore.Video.VideoColumns.DURATION)
                         .takeIf { it > 0 } ?: duration
                 }
+            }
+        }
+        val needsRetriever = duration <= 0L ||
+            (!mimeType.startsWith("audio/", ignoreCase = true) && (width <= 0 || height <= 0))
+        if (needsRetriever) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(appContext, uri)
+                if (duration <= 0L) {
+                    duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0L }
+                        ?: duration
+                }
+                if (!mimeType.startsWith("audio/", ignoreCase = true) && (width <= 0 || height <= 0)) {
+                    width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                        ?.toIntOrNull()
+                        ?.coerceAtLeast(0)
+                        ?: width
+                    height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                        ?.toIntOrNull()
+                        ?.coerceAtLeast(0)
+                        ?: height
+                }
+            } catch (_: Exception) {
+                // Keep whatever MediaStore provided when metadata retriever cannot inspect the URI.
+            } finally {
+                runCatching { retriever.release() }
             }
         }
         val extension = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)

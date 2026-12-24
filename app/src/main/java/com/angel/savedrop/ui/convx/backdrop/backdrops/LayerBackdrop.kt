@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
 import com.angel.savedrop.ui.convx.backdrop.Backdrop
+import com.angel.savedrop.ui.convx.backdrop.internal.BackdropMapping
 import com.angel.savedrop.ui.convx.backdrop.internal.backdropMapping
 import androidx.compose.ui.graphics.Matrix
 
@@ -117,15 +118,37 @@ class LayerBackdrop internal constructor(
     ) {
         val coordinates = coordinates ?: return
         val layerCoordinates = layerCoordinates ?: return
+        if (hasAncestorCycle(coordinates, layerCoordinates)) return
+        val mapping = backdropMapping(layerCoordinates, coordinates) ?: return
+        drawMappedLayer(mapping)
+    }
+
+    internal fun DrawScope.drawBackdropMapped(
+        mapping: BackdropMapping,
+        coordinates: LayoutCoordinates?,
+    ) {
+        val coordinates = coordinates ?: return
+        val layerCoordinates = layerCoordinates ?: return
+        if (hasAncestorCycle(coordinates, layerCoordinates)) return
+        drawMappedLayer(mapping)
+    }
+
+    private fun hasAncestorCycle(
+        coordinates: LayoutCoordinates,
+        layerCoordinates: LayoutCoordinates,
+    ): Boolean {
         // A backdrop must never sample an ancestor recording that already contains
         // this surface. That makes a RenderNode cycle (native HWUI stack overflow,
         // not a catchable Kotlin exception). Popups/sibling chrome remain valid.
         var ancestor: LayoutCoordinates? = coordinates
         while (ancestor != null) {
-            if (ancestor === layerCoordinates) return
+            if (ancestor === layerCoordinates) return true
             ancestor = ancestor.parentLayoutCoordinates
         }
-        val mapping = backdropMapping(layerCoordinates, coordinates) ?: return
+        return false
+    }
+
+    private fun DrawScope.drawMappedLayer(mapping: BackdropMapping) {
         mapping.writeTo(samplingMatrix)
         // Coordinates already include layerBlock and all ancestor scales. Applying a second
         // inverse here would double-compensate the pressed thumb/dialog transformation.

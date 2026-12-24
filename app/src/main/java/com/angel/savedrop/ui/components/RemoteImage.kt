@@ -1,6 +1,7 @@
 package com.angel.savedrop.ui.components
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -34,8 +35,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.math.max
 
 private object BitmapMemoryCache {
@@ -78,21 +81,47 @@ object RemoteImageCacheController {
     fun clear() = BitmapMemoryCache.clear()
 }
 
-/** Coalesces equal network requests so the cover, history and player share one bitmap request. */
+/** Coalesces equal network requests and backs memory LRU with a bounded 32MB disk cache + failure TTL. */
 private object RemoteImageLoader {
+    private const val MAX_DISK_CACHE_BYTES = 32L * 1024L * 1024L
+    private const val FAILURE_TTL_MS = 60_000L
     private val scope = CoroutineScope(SupervisorJob() + DevicePerformance.imageDispatcher)
     private val networkPermits = Semaphore(DevicePerformance.current.imageParallelism)
     private class Request(val task: Deferred<Bitmap?>, var consumers: Int = 0)
     private val inFlight = mutableMapOf<String, Request>()
+    private val recentFailures = mutableMapOf<String, Long>()
 
-    suspend fun load(key: String, url: String, requestedSize: IntSize): Bitmap? {
+    private fun isRecentlyFailed(key: String): Boolean = synchronized(recentFailures) {
+        val ts = recentFailures[key] ?: return@synchronized false
+        if (System.currentTimeMillis() - ts < FAILURE_TTL_MS) return@synchronized true
+        recentFailures.remove(key)
+        false
+    }
+
+    private fun markFailed(key: String) = synchronized(recentFailures) {
+        if (recentFailures.size > 256) recentFailures.clear()
+        recentFailures[key] = System.currentTimeMillis()
+    }
+
+    suspend fun load(appContext: Context, key: String, url: String, requestedSize: IntSize): Bitmap? {
         BitmapMemoryCache.get(key)?.let { return it }
+        if (isRecentlyFailed(key)) return null
 
         val request = synchronized(inFlight) {
             inFlight.getOrPut(key) {
                 Request(scope.async {
+                    readFromDiskCache(appContext, url, requestedSize)?.also {
+                        BitmapMemoryCache.put(key, it)
+                        return@async it
+                    }
                     networkPermits.withPermit {
-                        loadBitmap(url, requestedSize)?.also { BitmapMemoryCache.put(key, it) }
+                        val loaded = loadBitmap(appContext, url, requestedSize)
+                        if (loaded != null) {
+                            BitmapMemoryCache.put(key, loaded)
+                        } else {
+                            markFailed(key)
+                        }
+                        loaded
                     }
                 })
             }.also { it.consumers++ }
@@ -105,6 +134,40 @@ private object RemoteImageLoader {
                 if (request.consumers == 0) {
                     if (inFlight[key] === request) inFlight.remove(key)
                     request.task.cancel()
+                }
+            }
+        }
+    }
+
+    private fun cacheFile(appContext: Context, url: String): File {
+        val dir = File(appContext.cacheDir, "remote_images").apply { if (!exists()) mkdirs() }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(dir, "$digest.img")
+    }
+
+    private fun readFromDiskCache(appContext: Context, url: String, requestedSize: IntSize): Bitmap? {
+        val file = runCatching { cacheFile(appContext, url) }.getOrNull() ?: return null
+        if (!file.isFile || file.length() <= 0L) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        file.setLastModified(System.currentTimeMillis())
+        return decodeBytes(bytes, requestedSize, DevicePerformance.current)
+    }
+
+    internal fun writeToDiskCache(appContext: Context, url: String, bytes: ByteArray) {
+        if (bytes.isEmpty() || bytes.size > 4 * 1024 * 1024) return
+        runCatching {
+            val file = cacheFile(appContext, url)
+            file.writeBytes(bytes)
+            val dir = file.parentFile ?: return@runCatching
+            val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+            var total = files.sumOf { it.length() }
+            if (total > MAX_DISK_CACHE_BYTES) {
+                for (candidate in files.sortedBy { it.lastModified() }) {
+                    if (total <= MAX_DISK_CACHE_BYTES * 3 / 4) break
+                    val len = candidate.length()
+                    if (candidate.delete()) total -= len
                 }
             }
         }
@@ -126,17 +189,18 @@ fun RemoteImage(
     },
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
     // Store only a coarse bucket. Animated layout changes no longer write state every frame.
     var sizeBucket by remember(url) { mutableStateOf(IntSize.Zero) }
     val cacheKey = remember(url, sizeBucket) { "$url#${sizeBucket.width}x${sizeBucket.height}" }
     var bitmap by remember(cacheKey) { mutableStateOf(BitmapMemoryCache.get(cacheKey)) }
 
     // Ensures the device profile is initialized even in previews or isolated activities.
-    remember(context) { DevicePerformance.current(context) }
+    remember(appContext) { DevicePerformance.current(appContext) }
 
     LaunchedEffect(url, cacheKey, sizeBucket) {
         if (url.isBlank() || sizeBucket == IntSize.Zero || bitmap != null) return@LaunchedEffect
-        bitmap = RemoteImageLoader.load(cacheKey, url, sizeBucket)
+        bitmap = RemoteImageLoader.load(appContext, cacheKey, url, sizeBucket)
     }
 
     val imageAlpha = rememberMotionFloatAsState(
@@ -154,8 +218,9 @@ fun RemoteImage(
     ) {
         placeholder()
         bitmap?.let { current ->
+            val imageBitmap = remember(current) { current.asImageBitmap() }
             Image(
-                bitmap = current.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = contentDescription,
                 modifier = Modifier
                     .fillMaxSize()
@@ -166,7 +231,7 @@ fun RemoteImage(
     }
 }
 
-private suspend fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
+private suspend fun loadBitmap(appContext: Context, url: String, requestedSize: IntSize): Bitmap? {
     val profile = DevicePerformance.current
     return try {
         val uri = URI(url)
@@ -205,29 +270,39 @@ private suspend fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
                 output.toByteArray()
             }
 
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withHttpsConnection null
-
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(bounds, requestedSize)
-                inPreferredConfig = if (profile.preferRgb565Images) {
-                    Bitmap.Config.RGB_565
-                } else {
-                    Bitmap.Config.ARGB_8888
-                }
-                inDither = profile.preferRgb565Images
-                inMutable = false
-                inScaled = false
+            decodeBytes(bytes, requestedSize, profile)?.also {
+                RemoteImageLoader.writeToDiskCache(appContext, url, bytes)
             }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                ?.let { decoded -> scaleDownToCover(decoded, requestedSize) }
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
         null
     }
+}
+
+private fun decodeBytes(
+    bytes: ByteArray,
+    requestedSize: IntSize,
+    profile: com.angel.savedrop.performance.DevicePerformanceProfile,
+): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = calculateInSampleSize(bounds, requestedSize)
+        inPreferredConfig = if (profile.preferRgb565Images) {
+            Bitmap.Config.RGB_565
+        } else {
+            Bitmap.Config.ARGB_8888
+        }
+        inDither = profile.preferRgb565Images
+        inMutable = false
+        inScaled = false
+    }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        ?.let { decoded -> scaleDownToCover(decoded, requestedSize) }
 }
 
 private fun scaleDownToCover(bitmap: Bitmap, requestedSize: IntSize): Bitmap {

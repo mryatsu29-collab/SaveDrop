@@ -10,8 +10,10 @@
 package com.angel.savedrop.ui.convx.backdrop.shadow
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -28,6 +30,8 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import com.angel.savedrop.ui.convx.backdrop.internal.ShapeProvider
 import com.angel.savedrop.ui.convx.backdrop.internal.clipOutline
 import com.angel.savedrop.ui.convx.backdrop.isRenderEffectSupported
@@ -42,8 +46,10 @@ internal class InnerShadowElement(
     }
 
     override fun update(node: InnerShadowNode) {
+        val shapeChanged = node.shapeProvider != shapeProvider
         node.shapeProvider = shapeProvider
         node.shadow = shadow
+        if (shapeChanged) node.markDirty()
         node.invalidateDraw()
     }
 
@@ -82,7 +88,17 @@ internal class InnerShadowNode(
     private val paint = Paint()
     private var clipPath: Path? = null
 
+    private var shadowDirty = true
     private var prevRadius = Float.NaN
+    private var prevColor = Color.Unspecified
+    private var prevOffset = DpOffset.Unspecified
+    private var prevSize = Size.Unspecified
+    private var prevDensity = -1f
+    private var prevLayoutDirection: LayoutDirection? = null
+
+    fun markDirty() {
+        shadowDirty = true
+    }
 
     override fun ContentDrawScope.draw() {
         drawContent()
@@ -101,6 +117,14 @@ internal class InnerShadowNode(
             val offsetX = shadow.offset.x.toPx()
             val offsetY = shadow.offset.y.toPx()
 
+            val needsRecord = shadowDirty ||
+                prevSize != size ||
+                prevDensity != density.density ||
+                prevLayoutDirection != layoutDirection ||
+                prevRadius != radius ||
+                prevOffset != shadow.offset ||
+                prevColor != shadow.color
+
             val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
             val clipPath =
                 if (outline is Outline.Rounded) {
@@ -108,8 +132,6 @@ internal class InnerShadowNode(
                 } else {
                     null
                 }
-
-            configurePaint(shadow)
 
             shadowLayer.alpha = shadow.alpha
             shadowLayer.blendMode = shadow.blendMode
@@ -120,17 +142,26 @@ internal class InnerShadowNode(
                     } else {
                         null
                     }
-                prevRadius = radius
             }
-            shadowLayer.record {
-                val canvas = drawContext.canvas
-                canvas.save()
-                canvas.clipOutline(outline, clipPath)
-                canvas.drawOutline(outline, paint)
-                canvas.translate(offsetX, offsetY)
-                canvas.drawOutline(outline, ShadowMaskPaint)
-                canvas.translate(-offsetX, -offsetY)
-                canvas.restore()
+            if (needsRecord) {
+                configurePaint(shadow)
+                shadowLayer.record {
+                    val canvas = drawContext.canvas
+                    canvas.save()
+                    canvas.clipOutline(outline, clipPath)
+                    canvas.drawOutline(outline, paint)
+                    canvas.translate(offsetX, offsetY)
+                    canvas.drawOutline(outline, ShadowMaskPaint)
+                    canvas.translate(-offsetX, -offsetY)
+                    canvas.restore()
+                }
+                prevRadius = radius
+                prevColor = shadow.color
+                prevOffset = shadow.offset
+                prevSize = size
+                prevDensity = density.density
+                prevLayoutDirection = layoutDirection
+                shadowDirty = false
             }
 
             val canvas = drawContext.canvas
@@ -147,6 +178,7 @@ internal class InnerShadowNode(
             graphicsContext.createGraphicsLayer().apply {
                 compositingStrategy = CompositingStrategy.Offscreen
             }
+        shadowDirty = true
     }
 
     override fun onDetach() {
@@ -155,6 +187,14 @@ internal class InnerShadowNode(
             graphicsContext.releaseGraphicsLayer(layer)
             shadowLayer = null
         }
+        clipPath = null
+        prevRadius = Float.NaN
+        prevColor = Color.Unspecified
+        prevOffset = DpOffset.Unspecified
+        prevSize = Size.Unspecified
+        prevDensity = -1f
+        prevLayoutDirection = null
+        shadowDirty = true
     }
 
     private fun DrawScope.configurePaint(shadow: InnerShadow) {

@@ -1,5 +1,6 @@
 package com.angel.savedrop.ui.theme
 
+import com.angel.savedrop.ui.convx.backdrop.BackdropEffectScope
 import com.angel.savedrop.ui.convx.backdrop.backdrops.LayerBackdrop
 import com.angel.savedrop.ui.convx.backdrop.backdrops.rememberLayerBackdrop
 import com.angel.savedrop.ui.convx.backdrop.backdrops.layerBackdrop
@@ -9,6 +10,7 @@ import com.angel.savedrop.ui.convx.backdrop.effects.lens
 import com.angel.savedrop.ui.convx.backdrop.effects.vibrancy
 import com.angel.savedrop.ui.convx.backdrop.highlight.Highlight
 import com.angel.savedrop.ui.convx.backdrop.shadow.Shadow
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.CornerBasedShape
 import android.content.Context
 import android.content.SharedPreferences
@@ -38,8 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.angel.savedrop.performance.DevicePerformance
 import com.angel.savedrop.performance.DeviceTier
-import com.angel.savedrop.ui.motion.rememberPressScale
 import com.angel.savedrop.ui.motion.MotionPreference
+import com.angel.savedrop.ui.motion.MotionRuntime
+import ui.feice.mochi.anim.MochiSprings
 
 /**
  * Runtime quality policy for the GPU effect.
@@ -266,16 +269,25 @@ internal fun Modifier.backdropBlur(
     continuousSurface: Boolean = false,
     gesture: () -> Float = { 0f },
     flow: () -> Float = { 0f },
-): Modifier = composed {
+): Modifier {
     val state = LocalBackdropBlurState.current
     val settings = LocalVisualSettings.current ?: VisualSettings()
     val level = quality?.takeUnless { it == LiquidGlassQuality.AUTO } ?: LocalGlassQuality.current
     val budget = remember(level) { glassBudget(level) }
     val surface = style ?: BackdropBlurDefaults.themed(selected, tintAlpha)
-    val pressScale = interactionSource?.let { rememberPressScale(it) }
-    val transformed = graphicsLayer {
-        scaleX = pressScale?.value ?: 1f
-        scaleY = pressScale?.value ?: 1f
+    val pressed by (interactionSource?.collectIsPressedAsState() ?: remember { mutableStateOf(false) })
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && MotionRuntime.preference != MotionPreference.OFF) 0.96f else 1f,
+        animationSpec = MochiSprings.crisp(visibilityThreshold = 0.001f),
+        label = "backdropPressScale",
+    )
+    val transformed = if (interactionSource != null) {
+        this.graphicsLayer {
+            scaleX = pressScale
+            scaleY = pressScale
+        }
+    } else {
+        this
     }
     val opacity = ((1f - settings.transparency) / 0.18f).coerceIn(0.18f, 2.8f)
     val tint = if (glassEnabled) surface.tintColor.copy(
@@ -285,16 +297,23 @@ internal fun Modifier.backdropBlur(
     if (state == null || level == LiquidGlassQuality.POWER_SAVER || Build.VERSION.SDK_INT < 31) {
         val fallback = transformed.background(surface.fallbackTintColor.copy(
             alpha = (surface.fallbackTintAlpha * opacity).coerceIn(0.5f, 0.95f)), shape)
-        return@composed if (showBorder) fallback.border(1.dp, surface.borderColor, shape) else fallback
+        return if (showBorder) fallback.border(1.dp, surface.borderColor, shape) else fallback
     }
     val reduction = if (settings.reduceEffects) 0.55f else 1f
     val frost = (blurRadius.value * (0.18f + settings.blur * 0.82f)).coerceAtMost(budget.blurCap)
-    // Kyant Backdrop, as shipped in Convx: actual captured content is blurred and
-    // refracted through the rounded lens. No second decorative glass overlay.
-    transformed.drawBackdrop(
-        backdrop = state,
-        shape = { shape },
-        effects = {
+    val shapeBlock = remember(shape) { { shape } }
+    val effectsBlock: BackdropEffectScope.() -> Unit = remember(
+        frost,
+        glassEnabled,
+        shape,
+        settings.refraction,
+        reduction,
+        continuousSurface,
+        budget,
+        level,
+        gesture,
+    ) {
+        {
             vibrancy()
             blur(frost.dp.toPx())
             if (glassEnabled && shape is CornerBasedShape) {
@@ -307,16 +326,31 @@ internal fun Modifier.backdropBlur(
                     chromaticAberration = budget.dispersion > 0f && activity > 0.01f,
                 )
             }
-        },
-        highlight = {
+        }
+    }
+    val highlightBlock: () -> Highlight? = remember(showBorder, glassEnabled, settings.reflections, settings.illumination, gesture) {
+        {
             if (!showBorder || !glassEnabled) null else Highlight.Default.copy(
                 alpha = (settings.reflections * (0.65f + gesture().coerceIn(0f, 1f) *
                     settings.illumination * 0.35f)).coerceIn(0f, 1f)
             )
-        },
-        shadow = {
-            if (continuousSurface) Shadow(radius = 14.dp, alpha = settings.shadows) else null
-        },
+        }
+    }
+    val shadowBlock: (() -> Shadow?)? = remember(continuousSurface, settings.shadows) {
+        if (continuousSurface) {
+            { Shadow(radius = 14.dp, alpha = settings.shadows) }
+        } else {
+            null
+        }
+    }
+    // Kyant Backdrop, as shipped in Convx: actual captured content is blurred and
+    // refracted through the rounded lens. No second decorative glass overlay.
+    return transformed.drawBackdrop(
+        backdrop = state,
+        shape = shapeBlock,
+        effects = effectsBlock,
+        highlight = highlightBlock,
+        shadow = shadowBlock,
         onDrawSurface = { drawRect(tint) },
     ).then(
         if (showBorder && !glassEnabled) Modifier.border(1.dp, surface.borderColor, shape)

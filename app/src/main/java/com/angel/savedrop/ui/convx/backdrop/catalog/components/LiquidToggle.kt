@@ -46,6 +46,7 @@ fun LiquidToggle(
     onSelect: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    toggleSemantics: Boolean = true,
     backdrop: Backdrop = LocalBackdropBlurState.current ?: emptyBackdrop(),
 ) {
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -73,10 +74,22 @@ fun LiquidToggle(
     }
     val track = rememberLayerBackdrop()
     val colors = MaterialTheme.colorScheme
-    Box(
+    val baseModifier = if (toggleSemantics) {
+        modifier
+            .size(64.dp, 48.dp)
+            .toggleable(
+                selected,
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = { currentOnSelect(it) },
+            )
+    } else {
         modifier.size(64.dp, 48.dp)
-            .toggleable(selected, interactionSource = interaction, indication = null,
-                enabled = enabled, role = Role.Switch, onValueChange = { currentOnSelect(it) })
+    }
+    Box(
+        baseModifier
             .draggable(
                 state = rememberDraggableState { delta ->
                     motion.dragTo(motion.targetValue + delta / distance * if (isLtr) 1f else -1f)

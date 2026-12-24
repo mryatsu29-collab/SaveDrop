@@ -58,13 +58,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,12 +110,12 @@ import com.angel.savedrop.data.NetworkDefaults
 import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.performance.DevicePerformance
+import com.angel.savedrop.ui.motion.MotionPreference
+import com.angel.savedrop.ui.motion.MotionRuntime
 import com.angel.savedrop.ui.motion.MotionTokens
-import com.angel.savedrop.ui.motion.MotionCurve
 import com.angel.savedrop.ui.motion.motionSpring
 import com.angel.savedrop.ui.motion.motionTween
-import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
-import com.angel.savedrop.ui.motion.rememberMotionValue
+import ui.feice.mochi.anim.mochiReduceMotion
 import com.angel.savedrop.ui.theme.BackdropBlurDefaults
 import com.angel.savedrop.ui.theme.LocalBackdropBlurState
 import com.angel.savedrop.ui.theme.backdropBlur
@@ -307,6 +310,9 @@ private fun ActiveVideoPlayer(
     val hostView = LocalView.current
     val fallbackDurationMs = video.durationSeconds.coerceAtLeast(0) * 1_000L
     val performance = remember(context) { DevicePerformance.current(context) }
+    var savedPositionMs by rememberSaveable(video.id) {
+        mutableLongStateOf(initialPositionMs.coerceAtLeast(0L))
+    }
 
     val player = remember(video.id, video.videoUrl, performance) {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
@@ -347,7 +353,7 @@ private fun ActiveVideoPlayer(
                 setMediaItem(MediaItem.fromUri(video.videoUrl))
                 setHandleAudioBecomingNoisy(true)
                 setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
-                if (initialPositionMs > 0L) seekTo(initialPositionMs)
+                if (savedPositionMs > 0L) seekTo(savedPositionMs)
                 playWhenReady = true
                 prepare()
             }
@@ -402,9 +408,24 @@ private fun ActiveVideoPlayer(
         player.addListener(listener)
 
         onDispose {
-            latestPositionCallback(player.currentPosition.coerceAtLeast(0L))
+            val finalPosition = player.currentPosition.coerceAtLeast(0L)
+            savedPositionMs = finalPosition
+            latestPositionCallback(finalPosition)
             player.removeListener(listener)
             player.release()
+        }
+    }
+
+    LaunchedEffect(player, isPlaying) {
+        if (!isPlaying) {
+            val currentPosition = player.currentPosition.coerceAtLeast(0L)
+            savedPositionMs = currentPosition
+            latestPositionCallback(currentPosition)
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            savedPositionMs = player.currentPosition.coerceAtLeast(0L)
+            delay(1_000L)
         }
     }
 
@@ -412,15 +433,17 @@ private fun ActiveVideoPlayer(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 player.pause()
-                latestPositionCallback(player.currentPosition.coerceAtLeast(0L))
+                val stopPosition = player.currentPosition.coerceAtLeast(0L)
+                savedPositionMs = stopPosition
+                latestPositionCallback(stopPosition)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    DisposableEffect(isPlaying, hostView) {
-        hostView.keepScreenOn = isPlaying
+    DisposableEffect(isPlaying, fullscreen, hostView) {
+        hostView.keepScreenOn = isPlaying && !fullscreen
         onDispose { hostView.keepScreenOn = false }
     }
 
@@ -519,6 +542,11 @@ private fun ActiveVideoPlayer(
                 decorFitsSystemWindows = false,
             ),
         ) {
+            val dialogView = LocalView.current
+            DisposableEffect(isPlaying, dialogView) {
+                dialogView.keepScreenOn = isPlaying
+                onDispose { dialogView.keepScreenOn = false }
+            }
             Surface(
                 modifier = Modifier
                     .fillMaxSize()
@@ -612,7 +640,7 @@ private fun PlayerCanvas(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .backdropBlurSource(backdropBlurState, key = "video-frame", enabled = true),
+                .backdropBlurSource(backdropBlurState, key = "video-frame", enabled = controlsAreVisible),
             onReset = { view ->
                 view.setOnTouchListener(null)
                 view.setOnHoverListener(null)
@@ -821,18 +849,23 @@ private fun PlayerControlsVisibility(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val progress = rememberMotionValue(if (visible) 1f else 0f)
+    val reduceMotion = MotionRuntime.preference == MotionPreference.OFF || mochiReduceMotion()
+    val progress = remember { Animatable(if (visible) 1f else 0f) }
     val revealSpring = motionSpring<Float>()
     val verticalOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
     var composed by remember { mutableStateOf(visible) }
 
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, reduceMotion) {
         if (visible) composed = true
         val target = if (visible) 1f else 0f
-        progress.animateTo(
-            target,
-            if (visible) revealSpring else motionTween(MotionTokens.Exit),
-        )
+        if (reduceMotion) {
+            progress.snapTo(target)
+        } else {
+            progress.animateTo(
+                target,
+                if (visible) revealSpring else motionTween(MotionTokens.Exit),
+            )
+        }
         if (!visible) composed = false
     }
 
@@ -1049,15 +1082,25 @@ private fun PlayerTimeline(
     onInteraction: () -> Unit,
     onSeekingChanged: (Boolean) -> Unit,
 ) {
-    var positionMs by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
     var durationMs by remember(player, fallbackDurationMs) { mutableLongStateOf(fallbackDurationMs) }
+    var sliderPositionMs by remember(player) {
+        mutableFloatStateOf(player.currentPosition.coerceAtLeast(0L).toFloat())
+    }
+    var displayedSecond by remember(player) {
+        mutableLongStateOf((sliderPositionMs / 1_000f).toLong().coerceAtLeast(0L))
+    }
     var seeking by remember(player) { mutableStateOf(false) }
     val sliderInteraction = remember { MutableInteractionSource() }
     val latestSeekingCallback by rememberUpdatedState(onSeekingChanged)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                if (!seeking) positionMs = player.currentPosition.coerceAtLeast(0L)
+                if (!seeking) {
+                    val current = player.currentPosition.coerceAtLeast(0L)
+                    sliderPositionMs = current.toFloat()
+                    val sec = current / 1_000L
+                    if (sec != displayedSecond) displayedSecond = sec
+                }
                 val duration = player.duration
                 if (duration > 0 && duration != C.TIME_UNSET) durationMs = duration
             }
@@ -1073,55 +1116,64 @@ private fun PlayerTimeline(
             if (interaction is DragInteraction.Cancel) {
                 seeking = false
                 latestSeekingCallback(false)
-                positionMs = player.currentPosition.coerceAtLeast(0L)
+                val current = player.currentPosition.coerceAtLeast(0L)
+                sliderPositionMs = current.toFloat()
+                val sec = current / 1_000L
+                if (sec != displayedSecond) displayedSecond = sec
             }
         }
     }
 
     LaunchedEffect(player, isPlaying, seeking) {
-        while (isActive) {
-            if (!seeking) positionMs = player.currentPosition.coerceAtLeast(0L)
+        if (!isPlaying || seeking) {
+            if (!seeking) {
+                val current = player.currentPosition.coerceAtLeast(0L)
+                sliderPositionMs = current.toFloat()
+                val sec = current / 1_000L
+                if (sec != displayedSecond) displayedSecond = sec
+            }
             val knownDuration = player.duration
             if (knownDuration != C.TIME_UNSET && knownDuration > 0L) durationMs = knownDuration
-            if (!isPlaying || seeking) break
-            delay(200L)
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            withFrameNanos {
+                val current = player.currentPosition.coerceAtLeast(0L)
+                sliderPositionMs = current.toFloat()
+                val sec = current / 1_000L
+                if (sec != displayedSecond) displayedSecond = sec
+                val knownDuration = player.duration
+                if (knownDuration != C.TIME_UNSET && knownDuration > 0L) durationMs = knownDuration
+            }
         }
     }
 
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val targetPosition = positionMs.coerceIn(0L, safeDuration).toFloat()
-    val displayedPosition by rememberMotionFloatAsState(
-        targetValue = targetPosition,
-        animationSpec = motionTween(
-            durationMillis = if (seeking || !isPlaying) 0 else 160,
-            easing = MotionCurve.LINEAR,
-        ),
-        initialValue = targetPosition,
-    )
-    val displayedSecond = (displayedPosition / 1_000f).toLong()
     val durationSecond = durationMs.coerceAtLeast(0L) / 1_000L
     val positionLabel = remember(displayedSecond) { formatPlayerSeconds(displayedSecond) }
     val durationLabel = remember(durationSecond) { formatPlayerSeconds(durationSecond) }
 
     Slider(
-        interactionSource = sliderInteraction,
-        enabled = durationMs > 0L,
-        value = displayedPosition.coerceIn(0f, safeDuration.toFloat()),
-        onValueChange = {
+        valueProvider = { sliderPositionMs.coerceIn(0f, safeDuration.toFloat()) },
+        onValueChange = { nextPos ->
             if (!seeking) {
                 seeking = true
                 onSeekingChanged(true)
                 onInteraction()
             }
-            positionMs = it.toLong()
+            sliderPositionMs = nextPos
+            val sec = (nextPos / 1_000f).toLong().coerceAtLeast(0L)
+            if (sec != displayedSecond) displayedSecond = sec
         },
+        enabled = durationMs > 0L,
         onValueChangeFinished = {
-            player.seekTo(positionMs)
+            player.seekTo(sliderPositionMs.toLong().coerceIn(0L, safeDuration))
             seeking = false
             onSeekingChanged(false)
             onInteraction()
         },
         valueRange = 0f..safeDuration.toFloat(),
+        interactionSource = sliderInteraction,
         colors = SliderDefaults.colors(
             thumbColor = MaterialTheme.colorScheme.primary,
             activeTrackColor = MaterialTheme.colorScheme.primary,

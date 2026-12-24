@@ -57,35 +57,37 @@ class TwitterVideoApi : VideoMetadataSource {
 
         launch {
             try {
-                results.send(Result.success(fetchFromFxTwitter(parts)))
+                results.trySend(Result.success(fetchFromFxTwitter(parts)))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                results.send(Result.failure<VideoData>(error))
+                results.trySend(Result.failure(error))
             }
         }
         launch {
             delay(FALLBACK_STAGGER_MS)
             try {
-                results.send(Result.success(fetchFromVxTwitter(parts)))
+                results.trySend(Result.success(fetchFromVxTwitter(parts)))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                results.send(Result.failure<VideoData>(error))
+                results.trySend(Result.failure(error))
             }
         }
 
         val errors = ArrayList<Throwable>(2)
-        repeat(2) {
-            val result = results.receive()
-            result.getOrNull()?.let { video ->
-                coroutineContext.cancelChildren()
-                results.close()
-                return@supervisorScope video
+        try {
+            repeat(2) {
+                val result = results.receive()
+                result.getOrNull()?.let { video ->
+                    coroutineContext.cancelChildren()
+                    return@supervisorScope video
+                }
+                result.exceptionOrNull()?.let(errors::add)
             }
-            result.exceptionOrNull()?.let(errors::add)
+        } finally {
+            results.close()
         }
-        results.close()
         throw combinedResolverError(errors)
     }
 

@@ -127,7 +127,7 @@ private val destinations=listOf(Destination("home","Inicio",Icons.Rounded.Home),
                                                 if(!online)StatusPill("Sin conexión · tus datos locales siguen disponibles",false)
                                                 when(page){
                                                     "home"->{
-                                                        PageHeading("Tu biblioteca personal","Guarda lo que importa.","Pega un enlace de TikTok o X. Analiza, elige el formato y llévalo contigo.")
+                                                        PageHeading("Tu biblioteca personal","Guarda lo que importa.","Pega un enlace de TikTok, X o YouTube. Analiza, elige el formato y llévalo contigo.")
                                                         Panel{
                                                             Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Rounded.Link,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(10.dp));Text("Nuevo enlace",style=MaterialTheme.typography.titleMedium)}
                                                             OutlinedTextField(app.url,viewModel::updateUrl,label={Text("Enlace del contenido")},singleLine=true,modifier=Modifier.fillMaxWidth(),trailingIcon={if(app.url.isNotBlank())IconButton(onClick=viewModel::clearUrl){Icon(Icons.Rounded.Close,"Limpiar enlace")}})

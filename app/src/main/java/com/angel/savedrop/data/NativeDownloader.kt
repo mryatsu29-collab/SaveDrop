@@ -145,8 +145,23 @@ class NativeDownloader(context: Context) : MediaDownloader {
                 if (resolver.update(destination, values, null, null) <= 0) {
                     throw IllegalStateException("Android no pudo publicar el archivo descargado.")
                 }
+                val actualFileName = runCatching {
+                    resolver.query(
+                        destination,
+                        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            cursor.getString(0)?.takeIf { it.isNotBlank() }
+                        } else {
+                            null
+                        }
+                    }
+                }.getOrNull() ?: fileName
                 onProgress(100)
-                DownloadedFile(destination, fileName, mimeType)
+                DownloadedFile(destination, actualFileName, mimeType)
             } catch (error: Throwable) {
                 try {
                     resolver.delete(destination, null, null)

@@ -10,6 +10,7 @@
 package com.angel.savedrop.ui.convx.backdrop.highlight
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
@@ -26,7 +27,9 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtMost
 import com.angel.savedrop.ui.convx.backdrop.RuntimeShaderCacheImpl
 import com.angel.savedrop.ui.convx.backdrop.internal.ShapeProvider
@@ -46,8 +49,10 @@ internal class HighlightElement(
     }
 
     override fun update(node: HighlightNode) {
+        val shapeChanged = node.shapeProvider != shapeProvider
         node.shapeProvider = shapeProvider
         node.highlight = highlight
+        if (shapeChanged) node.markDirty()
         node.invalidateDraw()
     }
 
@@ -91,7 +96,18 @@ internal class HighlightNode(
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
 
+    private var highlightDirty = true
     private var prevStyle: HighlightStyle? = null
+    private var prevWidth: Dp = Dp.Unspecified
+    private var prevBlurRadius: Dp = Dp.Unspecified
+    private var prevBlurPx: Float = -1f
+    private var prevSize: Size = Size.Unspecified
+    private var prevDensity: Float = -1f
+    private var prevLayoutDirection: LayoutDirection? = null
+
+    fun markDirty() {
+        highlightDirty = true
+    }
 
     override fun ContentDrawScope.draw() {
         val highlight = highlight()
@@ -113,27 +129,46 @@ internal class HighlightNode(
                     ceil(size.height).toInt() + 2
                 )
 
-            val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
-            val clipPath =
-                if (outline is Outline.Rounded) {
-                    clipPath ?: Path().also { clipPath = it }
-                } else {
-                    null
+            val needsRecord = highlightDirty ||
+                prevSize != size ||
+                prevDensity != density.density ||
+                prevLayoutDirection != layoutDirection ||
+                prevWidth != highlight.width ||
+                prevBlurRadius != highlight.blurRadius ||
+                prevStyle != highlight.style
+
+            if (needsRecord) {
+                val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
+                val clipPath =
+                    if (outline is Outline.Rounded) {
+                        clipPath ?: Path().also { clipPath = it }
+                    } else {
+                        null
+                    }
+
+                configurePaint(highlight)
+
+                highlightLayer.record(safeSize) {
+                    translate(1f, 1f) {
+                        val canvas = drawContext.canvas
+                        canvas.save()
+                        canvas.clipOutline(outline, clipPath)
+                        canvas.drawOutline(outline, paint)
+                        canvas.restore()
+                    }
                 }
 
-            configurePaint(highlight)
+                prevSize = size
+                prevDensity = density.density
+                prevLayoutDirection = layoutDirection
+                prevWidth = highlight.width
+                prevBlurRadius = highlight.blurRadius
+                prevStyle = highlight.style
+                highlightDirty = false
+            }
 
             highlightLayer.alpha = highlight.alpha
             highlightLayer.blendMode = highlight.style.blendMode
-            highlightLayer.record(safeSize) {
-                translate(1f, 1f) {
-                    val canvas = drawContext.canvas
-                    canvas.save()
-                    canvas.clipOutline(outline, clipPath)
-                    canvas.drawOutline(outline, paint)
-                    canvas.restore()
-                }
-            }
 
             translate(-1f, -1f) {
                 drawLayer(highlightLayer)
@@ -144,6 +179,7 @@ internal class HighlightNode(
     override fun onAttach() {
         val graphicsContext = requireGraphicsContext()
         highlightLayer = graphicsContext.createGraphicsLayer()
+        highlightDirty = true
     }
 
     override fun onDetach() {
@@ -155,12 +191,23 @@ internal class HighlightNode(
         clipPath = null
         runtimeShaderCache.clear()
         prevStyle = null
+        prevWidth = Dp.Unspecified
+        prevBlurRadius = Dp.Unspecified
+        prevBlurPx = -1f
+        prevSize = Size.Unspecified
+        prevDensity = -1f
+        prevLayoutDirection = null
+        highlightDirty = true
     }
 
     private fun DrawScope.configurePaint(highlight: Highlight) {
         paint.color = highlight.style.color
         paint.strokeWidth = ceil(highlight.width.toPx().fastCoerceAtMost(size.minDimension / 2f)) * 2f
-        paint.blur(highlight.blurRadius.toPx())
+        val blurPx = highlight.blurRadius.toPx()
+        if (blurPx != prevBlurPx) {
+            paint.blur(blurPx)
+            prevBlurPx = blurPx
+        }
         if (isRuntimeShaderSupported()) {
             val shader =
                 with(highlight.style) {

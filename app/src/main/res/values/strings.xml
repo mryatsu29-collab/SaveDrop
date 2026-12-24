@@ -350,5 +350,39 @@
     <string name="msg_0b6af7d377da" formatted="false">"Low"</string>
     <string name="msg_6c884b8b35d2" formatted="false">"Active quality"</string>
     <string name="msg_16514b36225a" formatted="false">"Automatic mode adapts to performance, battery and temperature."</string>
+    <string name="msg_077d7d55913a" formatted="false">"Video quality"</string>
+    <string name="msg_31e562556e44" formatted="false">"continues in the background"</string>
+    <string name="msg_9964c9822bed" formatted="false">"M4A audio only · continues in the background"</string>
+    <string name="msg_b25b8904f14d" formatted="false">"Share a TikTok, X, or YouTube link to get started"</string>
+    <string name="msg_05f8254042e5" formatted="false">"Download audio only"</string>
+    <string name="msg_3ebc07553f60" formatted="false">"TikTok, X, or YouTube link"</string>
+    <string name="msg_79dd2aab364e" formatted="false">"YouTube engine updated successfully."</string>
+    <string name="msg_42c42d1ecfb0" formatted="false">"The YouTube engine is already up to date."</string>
+    <string name="msg_b3df72cf2ea3" formatted="false">"Couldn’t update the YouTube engine. Check your connection."</string>
+    <string name="msg_7d9384085edf" formatted="false">"YouTube engine"</string>
+    <string name="msg_daaedbe57b0f" formatted="false">"Local yt-dlp extractor with QuickJS and FFmpeg"</string>
+    <string name="msg_2599e434ffcf" formatted="false">"Built-in"</string>
+    <string name="msg_18f7eb363925" formatted="false">"Updating engine…"</string>
+    <string name="msg_b0877328f706" formatted="false">"Check for yt-dlp update"</string>
+    <string name="msg_58054e669808" formatted="false">"Simple downloads with built-in playback, iOS animations, and adaptive Liquid Glass."</string>
+    <string name="msg_2b49ba09dc85" formatted="false">"Live preview"</string>
+    <string name="msg_173efbe753ab" formatted="false">"Save videos from TikTok, X, and YouTube with a link. Simple, direct, and hassle-free."</string>
+    <string name="msg_f7e790138f3c" formatted="false">"Use a TikTok, X, or YouTube link."</string>
+    <string name="msg_2f9f7e457639" formatted="false">"The short link doesn’t point to TikTok, X, or YouTube."</string>
+    <string name="msg_c6f742d514d3" formatted="false">"Paste a TikTok, X, or YouTube link to continue."</string>
+    <string name="msg_aca674a04cf1" formatted="false">"That YouTube link isn’t valid."</string>
+    <string name="msg_ff3e60a6a6f8" formatted="false">"Use a valid YouTube link."</string>
+    <string name="msg_0cb2fd7222a1" formatted="false">"Use the direct link to a YouTube video, Short, or livestream."</string>
+    <string name="msg_7bf4d73a2b36" formatted="false">"An Android context is required to analyze YouTube."</string>
+    <string name="msg_45cce660437b" formatted="false">"YouTube video"</string>
+    <string name="msg_e7eb7b237a1d" formatted="false">"This YouTube video is private and can’t be downloaded."</string>
+    <string name="msg_bda2b55c69a3" formatted="false">"This YouTube video is unavailable or has been removed."</string>
+    <string name="msg_d2a422a322e9" formatted="false">"YouTube requires account verification for this video."</string>
+    <string name="msg_880e83d79cac" formatted="false">"YouTube temporarily rate-limited requests from your network. Try again later."</string>
+    <string name="msg_180495b5b43c" formatted="false">"There isn’t enough space on your device to save this file."</string>
+    <string name="msg_234856df8864" formatted="false">"Couldn’t connect to YouTube. Check your internet connection."</string>
+    <string name="msg_86ae5f54174b" formatted="false">"Couldn’t process the YouTube link. Update the yt-dlp engine in Settings if this continues."</string>
+    <string name="msg_0951be858adc" formatted="false">"The final file wasn’t created after downloading."</string>
+    <string name="msg_f6ca822407fe" formatted="false">"The downloaded file was empty."</string>
     <string name="quick_share_label">Save with SaveDrop</string>
 </resources>

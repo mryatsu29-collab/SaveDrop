@@ -350,5 +350,39 @@
     <string name="msg_0b6af7d377da" formatted="false">"Baixa"</string>
     <string name="msg_6c884b8b35d2" formatted="false">"Qualidade ativa"</string>
     <string name="msg_16514b36225a" formatted="false">"O modo automático se adapta ao desempenho, à bateria e à temperatura."</string>
+    <string name="msg_077d7d55913a" formatted="false">"Qualidade do vídeo"</string>
+    <string name="msg_31e562556e44" formatted="false">"continua em segundo plano"</string>
+    <string name="msg_9964c9822bed" formatted="false">"Somente áudio M4A · continua em segundo plano"</string>
+    <string name="msg_b25b8904f14d" formatted="false">"Compartilhe um link do TikTok, X ou YouTube para começar"</string>
+    <string name="msg_05f8254042e5" formatted="false">"Baixar somente áudio"</string>
+    <string name="msg_3ebc07553f60" formatted="false">"Link do TikTok, X ou YouTube"</string>
+    <string name="msg_79dd2aab364e" formatted="false">"Motor do YouTube atualizado com sucesso."</string>
+    <string name="msg_42c42d1ecfb0" formatted="false">"O motor do YouTube já está na versão mais recente."</string>
+    <string name="msg_b3df72cf2ea3" formatted="false">"Não foi possível atualizar o motor do YouTube. Verifique sua conexão."</string>
+    <string name="msg_7d9384085edf" formatted="false">"Motor do YouTube"</string>
+    <string name="msg_daaedbe57b0f" formatted="false">"Extrator local yt-dlp com QuickJS e FFmpeg"</string>
+    <string name="msg_2599e434ffcf" formatted="false">"Integrado"</string>
+    <string name="msg_18f7eb363925" formatted="false">"Atualizando motor…"</string>
+    <string name="msg_b0877328f706" formatted="false">"Verificar atualização do yt-dlp"</string>
+    <string name="msg_58054e669808" formatted="false">"Downloads simples com reprodução integrada, animações iOS e Liquid Glass adaptável."</string>
+    <string name="msg_2b49ba09dc85" formatted="false">"Prévia ao vivo"</string>
+    <string name="msg_173efbe753ab" formatted="false">"Salve vídeos do TikTok, X e YouTube com um link. Simples, direto e sem complicações."</string>
+    <string name="msg_f7e790138f3c" formatted="false">"Use um link do TikTok, X ou YouTube."</string>
+    <string name="msg_2f9f7e457639" formatted="false">"O link curto não direciona para TikTok, X ou YouTube."</string>
+    <string name="msg_c6f742d514d3" formatted="false">"Cole um link do TikTok, X ou YouTube para continuar."</string>
+    <string name="msg_aca674a04cf1" formatted="false">"Esse link do YouTube não é válido."</string>
+    <string name="msg_ff3e60a6a6f8" formatted="false">"Use um link válido do YouTube."</string>
+    <string name="msg_0cb2fd7222a1" formatted="false">"Use o link direto de um vídeo, Short ou transmissão do YouTube."</string>
+    <string name="msg_7bf4d73a2b36" formatted="false">"É necessário um contexto Android para analisar o YouTube."</string>
+    <string name="msg_45cce660437b" formatted="false">"Vídeo do YouTube"</string>
+    <string name="msg_e7eb7b237a1d" formatted="false">"Este vídeo do YouTube é privado e não pode ser baixado."</string>
+    <string name="msg_bda2b55c69a3" formatted="false">"Este vídeo do YouTube está indisponível ou foi removido."</string>
+    <string name="msg_d2a422a322e9" formatted="false">"O YouTube exige verificação de conta para este vídeo."</string>
+    <string name="msg_880e83d79cac" formatted="false">"O YouTube limitou temporariamente as solicitações da sua rede. Tente novamente mais tarde."</string>
+    <string name="msg_180495b5b43c" formatted="false">"Não há espaço suficiente no dispositivo para salvar este arquivo."</string>
+    <string name="msg_234856df8864" formatted="false">"Não foi possível conectar ao YouTube. Verifique sua conexão com a internet."</string>
+    <string name="msg_86ae5f54174b" formatted="false">"Não foi possível processar o link do YouTube. Atualize o motor yt-dlp nas Configurações se o problema continuar."</string>
+    <string name="msg_0951be858adc" formatted="false">"O arquivo final não foi gerado após o download."</string>
+    <string name="msg_f6ca822407fe" formatted="false">"O arquivo baixado veio vazio."</string>
     <string name="quick_share_label">Salvar com SaveDrop</string>
 </resources>

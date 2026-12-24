@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
@@ -18,6 +21,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -91,18 +97,15 @@ import com.angel.savedrop.ui.components.Footer
 import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
 import com.angel.savedrop.ui.components.ResultSection
-import com.angel.savedrop.ui.motion.MotionTokens
 import com.angel.savedrop.ui.motion.MotionAnimatedContent
 import com.angel.savedrop.ui.motion.MotionContentStyle
+import com.angel.savedrop.ui.motion.MotionTokens
 import com.angel.savedrop.ui.motion.MotionTransitionState
-import com.angel.savedrop.ui.motion.MotionValue
 import com.angel.savedrop.ui.motion.MotionVisibility
 import com.angel.savedrop.ui.motion.MotionVisibilityStyle
 import com.angel.savedrop.ui.motion.motionPress
 import com.angel.savedrop.ui.motion.motionSpring
 import com.angel.savedrop.ui.motion.motionTween
-import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
-import com.angel.savedrop.ui.motion.rememberMotionValue
 import com.angel.savedrop.ui.theme.LocalBackdropBlurState
 import com.angel.savedrop.ui.theme.backdropBlur
 import com.angel.savedrop.ui.theme.backdropBlurSource
@@ -132,7 +135,7 @@ private fun SaveDropAppContent(
     val backdropState = checkNotNull(LocalBackdropBlurState.current)
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
-    val resultScrollProgress = rememberMotionValue(0f)
+    val resultScrollProgress = remember { Animatable(0f) }
 
 
     var pendingDownloadPermission by remember { mutableStateOf<MediaType?>(null) }
@@ -271,10 +274,10 @@ private fun SaveDropAppContent(
             )
         },
     ) { innerPadding ->
+        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .backdropBlurSource(backdropState, key = "home-content", enabled = true),
             contentAlignment = Alignment.TopCenter,
         ) {
@@ -285,10 +288,10 @@ private fun SaveDropAppContent(
                         .widthIn(max = 760.dp)
                         .fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 24.dp,
-                        bottom = 126.dp,
+                        start = innerPadding.calculateStartPadding(layoutDirection) + 16.dp,
+                        end = innerPadding.calculateEndPadding(layoutDirection) + 16.dp,
+                        top = innerPadding.calculateTopPadding() + 24.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 126.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
@@ -349,7 +352,7 @@ private fun SaveDropAppContent(
 private suspend fun motionScrollToItem(
     state: LazyListState,
     index: Int,
-    progress: MotionValue,
+    progress: Animatable<Float, AnimationVector1D>,
 ) {
     var target = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
     if (target == null) {
@@ -371,10 +374,10 @@ private suspend fun motionScrollToItem(
     coroutineScope {
         val animation = launch {
             progress.animateTo(
-                target = 1f,
-                spec = motionTween(
+                targetValue = 1f,
+                animationSpec = motionTween(
                     durationMillis = MotionTokens.Emphasized,
-                    easing = com.angel.savedrop.ui.motion.MotionCurve.DECELERATE,
+                    easing = MotionTokens.DecelerateEasing,
                 ),
             )
         }
@@ -399,6 +402,13 @@ private fun SmoothAppear(
     val visibility = remember(appearanceKey) {
         MotionTransitionState(false).apply { targetState = true }
     }
+    val density = LocalDensity.current
+    val enterOffsetYPx = remember(density, elastic) {
+        with(density) { (if (elastic) 24.dp else 28.dp).toPx() }
+    }
+    val exitOffsetYPx = remember(density) {
+        with(density) { (-12).dp.toPx() }
+    }
     MotionVisibility(
         visibleState = visibility,
         style = MotionVisibilityStyle(
@@ -413,8 +423,8 @@ private fun SmoothAppear(
             exitSpec = motionTween(MotionTokens.Exit),
             enterScale = if (elastic) 0.95f else 0.985f,
             exitScale = if (elastic) 0.99f else 0.996f,
-            enterOffsetYFraction = if (elastic) 1f / 14f else 1f / 12f,
-            exitOffsetYFraction = -1f / 24f,
+            enterOffsetYPx = enterOffsetYPx,
+            exitOffsetYPx = exitOffsetYPx,
         ),
     ) {
         content()
@@ -431,6 +441,7 @@ internal fun ResultSectionHost(
 ) {
     val context = LocalContext.current
     val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val onCopyLink = remember(context, video.sourceUrl, viewModel) {
         {
             copyToClipboard(context, video.sourceUrl)
@@ -451,6 +462,8 @@ internal fun ResultSectionHost(
 
     ResultSection(
         video = video,
+        selectedQualityId = uiState.selectedQualityId,
+        onSelectQuality = viewModel::selectQuality,
         videoDownloading = activeDownloads.containsKey(videoKey),
         videoDownloadProgress = activeDownloads[videoKey],
         audioDownloading = activeDownloads.containsKey(audioKey),
@@ -486,7 +499,7 @@ private fun Hero() {
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) {
                     Text(
-                        text = "TIKTOK + X",
+                        text = "TIKTOK + X + YOUTUBE",
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -566,11 +579,11 @@ private fun SearchPanel(
                 onValueChange = onUrlChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics { contentDescription = tr("Enlace de TikTok o X/Twitter") },
+                    .semantics { contentDescription = tr("Enlace de TikTok, X o YouTube") },
                 enabled = !isLoading,
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("https://www.tiktok.com/… o https://x.com/…") },
+                placeholder = { Text("https://www.tiktok.com/…, x.com/… o youtu.be/…") },
                 leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                 trailingIcon = {
                     MotionAnimatedContent(
@@ -610,7 +623,7 @@ private fun SearchPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .systemPress(analyzeInteraction),
+                    .motionPress(analyzeInteraction),
                 shape = RoundedCornerShape(18.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 interactionSource = analyzeInteraction,
@@ -629,7 +642,11 @@ private fun SearchPanel(
                     },
                 ),
             ) {
-                SystemStateTransition(isLoading) { loading ->
+                Crossfade(
+                    targetState = isLoading,
+                    animationSpec = motionTween(MotionTokens.Standard),
+                    label = "analyzeButtonContent",
+                ) { loading ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (loading) {
                             CircularProgressIndicator(
@@ -678,7 +695,11 @@ private fun FeedbackMessage(error: String, notice: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            SystemStateTransition(isError) { errorState ->
+            Crossfade(
+                targetState = isError,
+                animationSpec = motionTween(MotionTokens.Quick),
+                label = "feedbackIcon",
+            ) { errorState ->
                 Icon(
                     imageVector = if (errorState) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,

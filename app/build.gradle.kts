@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use(::load)
+    }
 }
 
 android {
@@ -12,8 +21,8 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 56
-        versionName = "5.0.2"
+        versionCode = 57
+        versionName = "5.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -26,8 +35,19 @@ android {
         create("sandbox") {
             dimension = "environment"
             applicationIdSuffix = ".sandbox"
-            versionNameSuffix = "-sandbox.2"
-            versionCode = 55
+            versionNameSuffix = "-sandbox.3"
+            versionCode = 56
+        }
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
         }
     }
 
@@ -39,10 +59,22 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = true
         }
     }
 
@@ -56,6 +88,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "DebugProbesKt.bin"
@@ -98,6 +133,15 @@ dependencies {
     // Reproductor integrado: Media3 / ExoPlayer.
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-ui:1.10.1")
+
+    // Motor open-source de animaciones/menús iOS + Liquid Glass.
+    implementation("io.github.feice11:mochi-compose:0.3.0")
+    implementation("io.github.feice11:mochi-ios:0.3.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.4.0")
+
+    // Motor de extracción/descarga de YouTube (estilo Seal: yt-dlp + FFmpeg + QuickJS).
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 

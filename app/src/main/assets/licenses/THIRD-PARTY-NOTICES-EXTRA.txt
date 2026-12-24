@@ -1,0 +1,28 @@
+Additional Third-Party Open Source Notices for SaveDrop 5.1.0
+==================================================================
+
+1. feice11 / mochi-compose & mochi-ios (0.3.0)
+   Source: https://github.com/feice11/mochi-compose
+   License: Apache License, Version 2.0 (see Apache-2.0.txt in this directory)
+
+2. junkfood02 / youtubedl-android (0.18.1: library & ffmpeg)
+   Source: https://github.com/junkfood02/youtubedl-android
+   Original upstream: https://github.com/yausername/youtubedl-android
+   License: GNU General Public License v3.0 (GPL-3.0)
+   Summary: This application links and packages the prebuilt native runtime
+   libraries (libpython.so, libpython.zip.so, libffmpeg.so, libffmpeg.zip.so,
+   libffprobe.so, libqjs.so) from youtubedl-android 0.18.1 under the terms
+   of the GNU GPL v3.0.
+
+3. yt-dlp
+   Source: https://github.com/yt-dlp/yt-dlp
+   License: The Unlicense (Public Domain dedication)
+
+4. FFmpeg
+   Source: https://ffmpeg.org
+   Build configuration distributed with youtubedl-android ffmpeg:0.18.1
+   License: GNU General Public License v3.0 (GPL-3.0)
+
+5. QuickJS
+   Source: https://bellard.org/quickjs/
+   License: MIT License

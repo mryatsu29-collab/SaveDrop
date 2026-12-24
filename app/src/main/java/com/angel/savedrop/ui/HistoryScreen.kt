@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,11 +56,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
-import com.angel.savedrop.ui.components.LiquidMenuItem as DropdownMenuItem
-import com.angel.savedrop.ui.components.MorphingMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -69,7 +68,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -85,8 +83,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -113,18 +111,23 @@ import com.angel.savedrop.data.VideoStats
 import com.angel.savedrop.ui.components.IntegratedVideoPlayer
 import com.angel.savedrop.ui.components.MediaThumbnail
 import com.angel.savedrop.ui.components.RemoteImage
-import com.angel.savedrop.ui.motion.rememberClosingContent
-import com.angel.savedrop.ui.motion.MotionTokens
-import com.angel.savedrop.ui.motion.MotionTransitionState
-import com.angel.savedrop.ui.motion.MotionVisibility
-import com.angel.savedrop.ui.motion.MotionVisibilityStyle
-import com.angel.savedrop.ui.motion.motionSpring
-import com.angel.savedrop.ui.motion.motionTween
-import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
-import com.angel.savedrop.ui.theme.BackdropBlurDefaults
 import com.angel.savedrop.ui.theme.LocalBackdropBlurState
 import com.angel.savedrop.ui.theme.backdropBlur
+import com.angel.savedrop.ui.theme.backdropBlurSource
+import com.angel.savedrop.ui.theme.rememberAppBackdropBlurState
 import com.angel.savedrop.ui.convx.backdrop.backdrops.LayerBackdrop as LiquidState
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+import ui.feice.mochi.anim.MochiMotions
+import ui.feice.mochi.basic.MochiAlign
+import ui.feice.mochi.basic.MochiConfirmationDialog
+import ui.feice.mochi.basic.MochiDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiIconDropdown
+import ui.feice.mochi.basic.MochiItem
+import ui.feice.mochi.basic.MochiOpenMode
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -156,7 +159,7 @@ internal fun HistoryScreen(
     viewModel: SaveDropViewModel,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
-    menuBackdropState: LiquidState,
+    @Suppress("UNUSED_PARAMETER") menuBackdropState: LiquidState,
 ) {
     val context = LocalContext.current
     val historyState by viewModel.historyState.collectAsStateWithLifecycle()
@@ -192,6 +195,10 @@ internal fun HistoryScreen(
 
     val groupingReferenceTime = remember { System.currentTimeMillis() }
     val locale = AppLanguages.locale
+    val historyBackdropState = rememberAppBackdropBlurState()
+    val dateFormatter = remember(locale) {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+    }
     val groupLabelCache = remember(locale) { mutableMapOf<Long, Pair<Long, String>>() }
     val grouped = remember(records, locale) {
         // Searches/reloads must not retain labels for every previously viewed record.
@@ -249,110 +256,124 @@ internal fun HistoryScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                modifier = Modifier.backdropBlur(
-                    shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-                    blurRadius = 12.dp,
-                    showBorder = false,
-                ),
-                title = {
-                    Column {
-                        Text(
-                            if (selectedIds.isEmpty()) tr("Historial") else tr("%1\$s seleccionados", selectedIds.size),
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (selectedIds.isEmpty()) {
+            CompositionLocalProvider(LocalBackdropBlurState provides historyBackdropState) {
+                TopAppBar(
+                    modifier = Modifier.backdropBlur(
+                        shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                        blurRadius = 12.dp,
+                        showBorder = false,
+                    ),
+                    title = {
+                        Column {
                             Text(
-                                if (hasActiveQuery) {
-                                    tr("%1\$s de %2\$s registros", historyState.filteredCount, historyState.allCount)
-                                } else {
-                                    tr("%1\$s registros persistentes", historyState.allCount)
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                if (selectedIds.isEmpty()) tr("Historial") else tr("%1\$s seleccionados", selectedIds.size),
+                                fontWeight = FontWeight.Bold,
                             )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    if (selectedIds.isNotEmpty()) {
-                        IconButton(onClick = selectedIds::clear) {
-                            Icon(Icons.Rounded.Close, contentDescription = tr("Cancelar selección"))
-                        }
-                    }
-                },
-                actions = {
-                    if (selectedIds.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                deleteRequest = DeleteRequest(
-                                    selectedIds.keys.toSet(),
-                                    DeleteMode.RECORDS,
+                            if (selectedIds.isEmpty()) {
+                                Text(
+                                    if (hasActiveQuery) {
+                                        tr("%1\$s de %2\$s registros", historyState.filteredCount, historyState.allCount)
+                                    } else {
+                                        tr("%1\$s registros persistentes", historyState.allCount)
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            },
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = tr("Quitar registros seleccionados"))
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                deleteRequest = DeleteRequest(
-                                    selectedIds.keys.toSet(),
-                                    DeleteMode.FILES_AND_RECORDS,
+                    },
+                    navigationIcon = {
+                        if (selectedIds.isNotEmpty()) {
+                            IconButton(onClick = selectedIds::clear) {
+                                Icon(Icons.Rounded.Close, contentDescription = tr("Cancelar selección"))
+                            }
+                        }
+                    },
+                    actions = {
+                        if (selectedIds.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    deleteRequest = DeleteRequest(
+                                        selectedIds.keys.toSet(),
+                                        DeleteMode.RECORDS,
+                                    )
+                                },
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = tr("Quitar registros seleccionados"))
+                            }
+                            IconButton(
+                                onClick = {
+                                    deleteRequest = DeleteRequest(
+                                        selectedIds.keys.toSet(),
+                                        DeleteMode.FILES_AND_RECORDS,
+                                    )
+                                },
+                            ) {
+                                Icon(Icons.Rounded.DeleteForever, contentDescription = tr("Eliminar archivos seleccionados"))
+                            }
+                        } else {
+                            ThemeToggleButton(darkTheme, onToggleTheme)
+                            val topMenuItems = remember(locale) {
+                                persistentListOf(
+                                    MochiItem(
+                                        label = tr("Comprobar archivos"),
+                                        icon = { tint -> Icon(Icons.Rounded.Refresh, contentDescription = null, tint = tint) },
+                                    ),
+                                    MochiItem(
+                                        label = tr("Limpiar todo el historial"),
+                                        destructive = true,
+                                        icon = { tint -> Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = tint) },
+                                    ),
                                 )
-                            },
-                        ) {
-                            Icon(Icons.Rounded.DeleteForever, contentDescription = tr("Eliminar archivos seleccionados"))
+                            }
+                            MochiIconDropdown(
+                                expanded = topMenuExpanded,
+                                onExpandedChange = { topMenuExpanded = it },
+                                items = topMenuItems,
+                                onItemClick = { index ->
+                                    topMenuExpanded = false
+                                    when (index) {
+                                        0 -> if (!historyState.checkingFiles) viewModel.refreshHistoryAvailability()
+                                        1 -> deleteRequest = DeleteRequest(
+                                            ids = emptySet(),
+                                            mode = DeleteMode.CLEAR,
+                                            affectedCount = historyState.allCount,
+                                        )
+                                    }
+                                },
+                                behavior = MochiDropdownDefaults.iconBehavior(MochiOpenMode.Cover, MochiAlign.End),
+                                motion = MochiMotions.Ios26,
+                                menuWidth = 240.dp,
+                            ) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = tr("Más opciones del historial"))
+                            }
                         }
-                    } else {
-                        ThemeToggleButton(darkTheme, onToggleTheme)
-            CompositionLocalProvider(LocalBackdropBlurState provides menuBackdropState) {
-                MorphingMenu(
-                    expanded = topMenuExpanded,
-                    onDismissRequest = { topMenuExpanded = false },
-                    button = { IconButton(
-    onClick = { topMenuExpanded = true },
-) { Icon(Icons.Rounded.MoreVert, contentDescription = tr("Más opciones del historial")) } },
-                ) {
-                                    DropdownMenuItem(
-                                        text = { Text(tr("Comprobar archivos")) },
-                                        leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                                        enabled = !historyState.checkingFiles,
-                                        onClick = {
-                                            topMenuExpanded = false
-                                            viewModel.refreshHistoryAvailability()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(tr("Limpiar todo el historial")) },
-                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                                        onClick = {
-                                            topMenuExpanded = false
-                                            deleteRequest = DeleteRequest(
-                                                ids = emptySet(),
-                                                mode = DeleteMode.CLEAR,
-                                                affectedCount = historyState.allCount,
-                                            )
-                                        },
-                                    )
-                                
-                }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                    ),
+                )
             }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                ),
-            )
         },
     ) { innerPadding ->
-        LazyColumn(
+        val layoutDirection = LocalLayoutDirection.current
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 126.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .backdropBlurSource(historyBackdropState, enabled = true),
         ) {
+            CompositionLocalProvider(LocalBackdropBlurState provides null) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        start = 16.dp + innerPadding.calculateStartPadding(layoutDirection),
+                        end = 16.dp + innerPadding.calculateEndPadding(layoutDirection),
+                        top = 12.dp + innerPadding.calculateTopPadding(),
+                        bottom = 126.dp + innerPadding.calculateBottomPadding(),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
             item(key = "tools", contentType = "tools") {
                 HistoryTools(
                     query = query.text,
@@ -449,44 +470,59 @@ internal fun HistoryScreen(
                         key = { it.id },
                         contentType = { "download-row" },
                     ) { record ->
-                        HistoryRow(
-                            record = record,
-                            menuBackdropState = menuBackdropState,
-                            selected = record.id in selectedIds,
-                            selectionMode = selectedIds.isNotEmpty(),
-                            onClick = {
+                        val onRowClick = remember(record) {
+                            {
                                 if (selectedIds.isNotEmpty()) {
                                     selectedIds.toggle(record.id)
                                 } else if (
-                                    record.mediaType == MediaType.VIDEO &&
+                                    (record.mediaType == MediaType.VIDEO || record.mediaType == MediaType.AUDIO) &&
                                     record.availability == FileAvailability.AVAILABLE
                                 ) {
                                     playingRecord = record
                                 } else {
                                     detailRecord = record
                                 }
-                            },
-                            onLongClick = { selectedIds.toggle(record.id) },
-                            onPlay = { playingRecord = record },
-                            onShare = { shareRecord(context, record, viewModel) },
-                            onOpen = { openRecord(context, record, viewModel) },
-                            onDetails = { detailRecord = record },
-                            onAnalyzeSource = { viewModel.analyzeSourceUrl(record.sourceUrl) },
-                            onRelink = {
+                            }
+                        }
+                        val onRowLongClick = remember(record.id) { { selectedIds.toggle(record.id) } }
+                        val onRowPlay = remember(record) { { playingRecord = record } }
+                        val onRowShare = remember(record) { { shareRecord(context, record, viewModel) } }
+                        val onRowOpen = remember(record) { { openRecord(context, record, viewModel) } }
+                        val onRowDetails = remember(record) { { detailRecord = record } }
+                        val onRowAnalyzeSource = remember(record) { { viewModel.analyzeSourceUrl(record.sourceUrl) } }
+                        val onRowRelink = remember(record) {
+                            {
                                 pendingRelink = record
                                 relinkLauncher.launch(
                                     arrayOf(record.mimeType.ifBlank { "video/*" }),
                                 )
-                            },
-                            onRemoveRecord = {
-                                deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.RECORDS)
-                            },
-                            onDeleteFile = {
-                                deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.FILES)
-                            },
-                            onDeleteBoth = {
-                                deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.FILES_AND_RECORDS)
-                            },
+                            }
+                        }
+                        val onRowRemoveRecord = remember(record.id) {
+                            { deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.RECORDS) }
+                        }
+                        val onRowDeleteFile = remember(record.id) {
+                            { deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.FILES) }
+                        }
+                        val onRowDeleteBoth = remember(record.id) {
+                            { deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.FILES_AND_RECORDS) }
+                        }
+                        HistoryRow(
+                            record = record,
+                            dateFormatter = dateFormatter,
+                            selected = record.id in selectedIds,
+                            selectionMode = selectedIds.isNotEmpty(),
+                            onClick = onRowClick,
+                            onLongClick = onRowLongClick,
+                            onPlay = onRowPlay,
+                            onShare = onRowShare,
+                            onOpen = onRowOpen,
+                            onDetails = onRowDetails,
+                            onAnalyzeSource = onRowAnalyzeSource,
+                            onRelink = onRowRelink,
+                            onRemoveRecord = onRowRemoveRecord,
+                            onDeleteFile = onRowDeleteFile,
+                            onDeleteBoth = onRowDeleteBoth,
                         )
                     }
                 }
@@ -527,14 +563,20 @@ internal fun HistoryScreen(
                     }
                 }
             }
+                }
+            }
         }
     }
 
-    rememberClosingContent(detailRecord)?.let { record ->
+    var lastDetailRecord by remember { mutableStateOf<DownloadRecord?>(null) }
+    if (detailRecord != null) {
+        lastDetailRecord = detailRecord
+    }
+    lastDetailRecord?.let { record ->
         RecordDetailsDialog(
             record = record,
             visible = detailRecord != null,
-            glassState = menuBackdropState,
+            dateFormatter = dateFormatter,
             onDismiss = { detailRecord = null },
         )
     }
@@ -545,11 +587,14 @@ internal fun HistoryScreen(
             onPositionChanged = { viewModel.savePlaybackPosition(record.id, it) },
         )
     }
-    rememberClosingContent(deleteRequest)?.let { request ->
+    var lastDeleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
+    if (deleteRequest != null) {
+        lastDeleteRequest = deleteRequest
+    }
+    lastDeleteRequest?.let { request ->
         ConfirmDeleteDialog(
             request = request,
             visible = deleteRequest != null,
-            glassState = menuBackdropState,
             onDismiss = { deleteRequest = null },
             onConfirm = {
                 if (deleteRequest == null) return@ConfirmDeleteDialog
@@ -685,7 +730,7 @@ private fun DateHeader(label: String, count: Int) {
 @Composable
 private fun HistoryRow(
     record: DownloadRecord,
-    menuBackdropState: LiquidState,
+    dateFormatter: DateFormat,
     selected: Boolean,
     selectionMode: Boolean,
     onClick: () -> Unit,
@@ -711,8 +756,9 @@ private fun HistoryRow(
         record.sizeBytes,
         record.resolution,
         record.format,
+        dateFormatter,
     ) {
-        record.metadataLine()
+        record.metadataLine(dateFormatter)
     }
     val rowDescription = remember(record.title, record.displayName, availabilityLabel) {
         "${record.title.ifBlank { record.displayName }}, $availabilityLabel"
@@ -826,70 +872,105 @@ private fun HistoryRow(
         }
 
         if (!selectionMode) {
-            CompositionLocalProvider(LocalBackdropBlurState provides menuBackdropState) {
-                MorphingMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    button = { IconButton(onClick = { menuExpanded = true }) {
-    Icon(Icons.Rounded.MoreVert, contentDescription = tr("Acciones de %1\$s", record.title))
-} },
-                ) {
-                    if (record.mediaType == MediaType.VIDEO && record.availability == FileAvailability.AVAILABLE) {
-                        DropdownMenuItem(
-                            text = { Text(tr("Reproducir")) },
-                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
-                            onClick = { menuExpanded = false; onPlay() },
+            val locale = AppLanguages.locale
+            val menuEntries = remember(
+                locale,
+                record.mediaType,
+                record.availability,
+                record.sourceUrl,
+                record.mediaUri,
+                onPlay,
+                onShare,
+                onOpen,
+                onDetails,
+                onAnalyzeSource,
+                onRelink,
+                onRemoveRecord,
+                onDeleteFile,
+                onDeleteBoth,
+            ) {
+                buildList {
+                    if (
+                        (record.mediaType == MediaType.VIDEO || record.mediaType == MediaType.AUDIO) &&
+                        record.availability == FileAvailability.AVAILABLE
+                    ) {
+                        add(
+                            MochiItem(
+                                label = tr("Reproducir"),
+                                icon = { tint -> Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = tint) },
+                            ) to onPlay,
                         )
                     }
                     if (record.availability == FileAvailability.AVAILABLE) {
-                        DropdownMenuItem(
-                            text = { Text(tr("Compartir")) },
-                            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                            onClick = { menuExpanded = false; onShare() },
+                        add(
+                            MochiItem(
+                                label = tr("Compartir"),
+                                icon = { tint -> Icon(Icons.Rounded.Share, contentDescription = null, tint = tint) },
+                            ) to onShare,
                         )
-                        DropdownMenuItem(
-                            text = { Text(tr("Abrir ubicación/archivo")) },
-                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
-                            onClick = { menuExpanded = false; onOpen() },
+                        add(
+                            MochiItem(
+                                label = tr("Abrir ubicación/archivo"),
+                                icon = { tint -> Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = tint) },
+                            ) to onOpen,
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(tr("Ver detalles")) },
-                        onClick = { menuExpanded = false; onDetails() },
+                    add(
+                        MochiItem(label = tr("Ver detalles")) to onDetails,
                     )
                     if (record.sourceUrl.isNotBlank()) {
-                        DropdownMenuItem(
-                            text = { Text(tr("Volver a analizar el enlace")) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            onClick = { menuExpanded = false; onAnalyzeSource() },
+                        add(
+                            MochiItem(
+                                label = tr("Volver a analizar el enlace"),
+                                icon = { tint -> Icon(Icons.Rounded.Search, contentDescription = null, tint = tint) },
+                            ) to onAnalyzeSource,
                         )
                     }
                     if (record.availability != FileAvailability.AVAILABLE) {
-                        DropdownMenuItem(
-                            text = { Text(tr("Localizar archivo de nuevo")) },
-                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
-                            onClick = { menuExpanded = false; onRelink() },
+                        add(
+                            MochiItem(
+                                label = tr("Localizar archivo de nuevo"),
+                                icon = { tint -> Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = tint) },
+                            ) to onRelink,
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(tr("Quitar solo del historial")) },
-                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                        onClick = { menuExpanded = false; onRemoveRecord() },
+                    add(
+                        MochiItem(
+                            label = tr("Quitar solo del historial"),
+                            icon = { tint -> Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = tint) },
+                        ) to onRemoveRecord,
                     )
                     if (record.mediaUri.isNotBlank()) {
-                        DropdownMenuItem(
-                            text = { Text(tr("Eliminar solo el archivo")) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
-                            onClick = { menuExpanded = false; onDeleteFile() },
+                        add(
+                            MochiItem(
+                                label = tr("Eliminar solo el archivo"),
+                                destructive = true,
+                                icon = { tint -> Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = tint) },
+                            ) to onDeleteFile,
                         )
-                        DropdownMenuItem(
-                            text = { Text(tr("Eliminar archivo y registro")) },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
-                            onClick = { menuExpanded = false; onDeleteBoth() },
+                        add(
+                            MochiItem(
+                                label = tr("Eliminar archivo y registro"),
+                                destructive = true,
+                                icon = { tint -> Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = tint) },
+                            ) to onDeleteBoth,
                         )
                     }
-                
                 }
+            }
+            MochiIconDropdown(
+                expanded = menuExpanded,
+                onExpandedChange = { menuExpanded = it },
+                items = menuEntries.map { it.first }.toPersistentList(),
+                onItemClick = { index ->
+                    menuExpanded = false
+                    menuEntries.getOrNull(index)?.second?.invoke()
+                },
+                behavior = MochiDropdownDefaults.iconBehavior(MochiOpenMode.Cover, MochiAlign.End),
+                motion = MochiMotions.Ios26,
+                menuWidth = 248.dp,
+            ) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = tr("Acciones de %1\$s", record.title))
             }
         }
     }
@@ -942,64 +1023,56 @@ internal fun LibraryState(
 private fun RecordDetailsDialog(
     record: DownloadRecord,
     visible: Boolean,
-    glassState: LiquidState,
+    dateFormatter: DateFormat,
     onDismiss: () -> Unit,
 ) {
-    val rows = remember(record, AppLanguages.locale) {
+    val locale = AppLanguages.locale
+    val rows = remember(record, locale, dateFormatter) {
         listOf(
-        tr("Archivo") to record.displayName,
-        tr("Descargado") to formatFullDate(record.downloadedAt),
-        tr("Duración") to formatMillis(record.durationMs),
-        tr("Tamaño") to formatBytes(record.sizeBytes),
-        tr("Formato") to record.format.ifBlank { tr("No disponible") },
-        tr("Resolución") to record.resolution.ifBlank { tr("No disponible") },
-        tr("Estado") to record.availability.label(),
-        tr("Ubicación") to record.relativePath.ifBlank { tr("URI administrada por Android") },
+            tr("Archivo") to record.displayName,
+            tr("Descargado") to dateFormatter.format(Date(record.downloadedAt)),
+            tr("Duración") to formatMillis(record.durationMs),
+            tr("Tamaño") to formatBytes(record.sizeBytes),
+            tr("Formato") to record.format.ifBlank { tr("No disponible") },
+            tr("Resolución") to record.resolution.ifBlank { tr("No disponible") },
+            tr("Estado") to record.availability.label(),
+            tr("Ubicación") to record.relativePath.ifBlank { tr("URI administrada por Android") },
         )
     }
-    val openProgress = rememberMotionFloatAsState(
-        targetValue = if (visible) 1f else 0.90f,
-        animationSpec = if (visible) motionSpring<Float>() else motionTween(MotionTokens.Exit),
-        initialValue = 0.90f,
-        restartKey = record.id,
-    )
-    CompositionLocalProvider(LocalBackdropBlurState provides glassState) {
-        AlertDialog(
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = openProgress.value
-                    scaleY = openProgress.value
-                    alpha = ((openProgress.value - 0.90f) / 0.10f).coerceIn(0f, 1f)
-                }
-                .backdropBlur(
-                    shape = RoundedCornerShape(28.dp),
-                    blurRadius = 16.dp,
-                    liveContent = true,
-                ),
-            onDismissRequest = onDismiss,
-            title = { Text(record.title.ifBlank { tr("Detalles") }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    rows.forEach { (label, value) ->
-                        Column {
-                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Text(value, style = MaterialTheme.typography.bodyMedium)
-                        }
+    val actions = remember(locale, onDismiss) {
+        persistentListOf(
+            MochiDialogAction(
+                label = tr("Cerrar"),
+                role = MochiDialogActionRole.Primary,
+                onClick = onDismiss,
+            ),
+        )
+    }
+    MochiDialog(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = record.title.ifBlank { tr("Detalles") },
+        actions = actions,
+        content = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                rows.forEach { (label, value) ->
+                    Column {
+                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text(value, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Cerrar")) } },
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
-        )
-    }
+            }
+        },
+    )
 }
 
 @Composable
 private fun ConfirmDeleteDialog(
     request: DeleteRequest,
     visible: Boolean,
-    glassState: LiquidState,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -1014,39 +1087,30 @@ private fun ConfirmDeleteDialog(
         DeleteMode.CLEAR -> tr("Limpiar historial") to
             tr("Se quitarán todos los registros. Los archivos descargados no se eliminarán.")
     }
-    val openProgress = rememberMotionFloatAsState(
-        targetValue = if (visible) 1f else 0.90f,
-        animationSpec = if (visible) motionSpring<Float>() else motionTween(MotionTokens.Exit),
-        initialValue = 0.90f,
-        restartKey = request,
-    )
-    CompositionLocalProvider(LocalBackdropBlurState provides glassState) {
-        AlertDialog(
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = openProgress.value
-                    scaleY = openProgress.value
-                    alpha = ((openProgress.value - 0.90f) / 0.10f).coerceIn(0f, 1f)
-                }
-                .backdropBlur(
-                    shape = RoundedCornerShape(28.dp),
-                    blurRadius = 16.dp,
-                    liveContent = true,
-                ),
-            onDismissRequest = onDismiss,
-            icon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
-            title = { Text(title) },
-            text = { Text(message) },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancelar")) } },
-            confirmButton = {
-                TextButton(onClick = onConfirm) {
-                    Text(if (request.mode == DeleteMode.RECORDS || request.mode == DeleteMode.CLEAR) tr("Quitar") else tr("Eliminar"))
-                }
-            },
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
-        )
+    val confirmLabel = if (request.mode == DeleteMode.RECORDS || request.mode == DeleteMode.CLEAR) {
+        tr("Quitar")
+    } else {
+        tr("Eliminar")
     }
+    val actions = persistentListOf(
+        MochiDialogAction(
+            label = tr("Cancelar"),
+            role = MochiDialogActionRole.Cancel,
+            onClick = onDismiss,
+        ),
+        MochiDialogAction(
+            label = confirmLabel,
+            role = MochiDialogActionRole.Destructive,
+            onClick = onConfirm,
+        ),
+    )
+    MochiConfirmationDialog(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        actions = actions,
+        title = title,
+        message = message,
+    )
 }
 
 @Composable
@@ -1124,18 +1188,14 @@ private fun openRecord(context: Context, record: DownloadRecord, viewModel: Save
     }
 }
 
-private fun DownloadRecord.metadataLine(): String {
+private fun DownloadRecord.metadataLine(dateFormatter: DateFormat): String {
     return listOf(
-        formatFullDate(downloadedAt),
+        dateFormatter.format(Date(downloadedAt)),
         formatMillis(durationMs).takeIf { durationMs > 0 },
         formatBytes(sizeBytes).takeIf { sizeBytes > 0 },
         resolution.takeIf(String::isNotBlank),
         format.takeIf(String::isNotBlank),
     ).filterNotNull().joinToString(" · ")
-}
-
-private fun formatFullDate(timestamp: Long): String {
-    return DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, AppLanguages.locale).format(Date(timestamp))
 }
 
 internal fun formatMillis(value: Long): String {

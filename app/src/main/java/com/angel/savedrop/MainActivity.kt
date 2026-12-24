@@ -1,7 +1,9 @@
 package com.angel.savedrop
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -40,7 +42,10 @@ class MainActivity : ComponentActivity() {
         }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            @Suppress("DEPRECATION")
+            window.isNavigationBarContrastEnforced = false
+        }
 
         setContent {
             val state by saveDropViewModel.uiState.collectAsStateWithLifecycle()
@@ -49,7 +54,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(activeSplashProvider) {
                 val provider = activeSplashProvider ?: return@LaunchedEffect
                 val splashView = provider.view
-                val iconView = provider.iconView
+                val iconView: View? = runCatching { provider.iconView }.getOrNull()
                 val riseDistance = 8f * resources.displayMetrics.density
                 val duration = if (performance.isMediaTek || performance.isLowRam) {
                     MotionTokens.Standard
@@ -70,9 +75,9 @@ class MainActivity : ComponentActivity() {
                         val fraction = progress.coerceIn(0f, 1f)
                         splashView.alpha = 1f - fraction
                         val scale = 1f + (0.025f * fraction)
-                        iconView.scaleX = scale
-                        iconView.scaleY = scale
-                        iconView.translationY = -riseDistance * fraction
+                        iconView?.scaleX = scale
+                        iconView?.scaleY = scale
+                        iconView?.translationY = -riseDistance * fraction
                     }
                 } finally {
                     provider.remove()
@@ -85,8 +90,12 @@ class MainActivity : ComponentActivity() {
                 val useDarkSystemIcons = surfaceColor.luminance() > 0.5f
 
                 DisposableEffect(useDarkSystemIcons) {
-                    window.statusBarColor = android.graphics.Color.TRANSPARENT
-                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                        @Suppress("DEPRECATION")
+                        window.statusBarColor = android.graphics.Color.TRANSPARENT
+                        @Suppress("DEPRECATION")
+                        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    }
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = useDarkSystemIcons
                         isAppearanceLightNavigationBars = useDarkSystemIcons

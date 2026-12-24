@@ -21,7 +21,25 @@
 Los componentes se compilan desde fuentes en app/src/main/java/com/angel/savedrop/ui/convx.
 Se mantienen los avisos originales y los cambios de integración se describen en LIQUID-GLASS-4.5.md.
 
-Licencia completa: app/src/main/assets/licenses/Apache-2.0.txt.
-Avisos: app/src/main/assets/licenses/Convx-components-NOTICE.txt.
+Licencia completa Apache-2.0: app/src/main/assets/licenses/Apache-2.0.txt.
+Avisos adicionales de Convx: app/src/main/assets/licenses/Convx-components-NOTICE.txt.
+Avisos adicionales de Mochi y motor YouTube: app/src/main/assets/licenses/THIRD-PARTY-NOTICES-EXTRA.txt.
 
-No se importaron los archivos de aplicación identificados como GPL-3.0. El motor FletchMcKee Liquid ya no se incluye. Este documento complementa, no sustituye, los avisos de AndroidX, Media3, WorkManager y otras dependencias existentes.
+## Feice11 Mochi Compose & Mochi iOS
+- https://github.com/feice11/mochi-compose
+- Motor de animaciones iOS, transiciones, menús emergentes y paleta iOS (`io.github.feice11:mochi-compose:0.3.0`, `io.github.feice11:mochi-ios:0.3.0`). Apache-2.0.
+
+## junkfood02 / yausername youtubedl-android
+- https://github.com/junkfood02/youtubedl-android
+- https://github.com/yausername/youtubedl-android
+- Empaquetado Android para Python + yt-dlp + QuickJS + FFmpeg (`library:0.18.1`, `ffmpeg:0.18.1`). GPL-3.0.
+
+## yt-dlp
+- https://github.com/yt-dlp/yt-dlp
+- Extractor multimedia para enlaces de YouTube. The Unlicense.
+
+## FFmpeg & QuickJS
+- FFmpeg (https://ffmpeg.org): multiplexación MP4 y conversión de audio M4A. GPL-3.0.
+- QuickJS (https://bellard.org/quickjs/): ejecución JS para firmas de reproducción de YouTube. MIT.
+
+Este documento complementa los avisos de AndroidX, Media3, WorkManager y demás dependencias de Google Play / Kotlin / Jetpack Compose.

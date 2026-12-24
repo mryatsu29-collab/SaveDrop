@@ -53,6 +53,8 @@ object DownloadWorkContract {
     const val KEY_AUTHOR_NAME = "author_name"
     const val KEY_COVER_URL = "cover_url"
     const val KEY_DURATION_MS = "duration_ms"
+    const val KEY_PLATFORM = "platform"
+    const val KEY_FORMAT_SELECTOR = "format_selector"
 
     const val UNKNOWN_PROGRESS = -1
 
@@ -107,10 +109,24 @@ class MediaDownloadWorker(
     workerParameters: WorkerParameters,
 ) : CoroutineWorker(appContext, workerParameters) {
 
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        createNotificationChannels()
+        val mediaType = try {
+            MediaType.valueOf(inputData.getString(DownloadWorkContract.KEY_MEDIA_TYPE).orEmpty())
+        } catch (_: Exception) {
+            MediaType.VIDEO
+        }
+        val sourceUrl = inputData.getString(DownloadWorkContract.KEY_SOURCE_URL).orEmpty()
+        val fromQuickShare = inputData.getBoolean(DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN, false)
+        return createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl)
+    }
+
     override suspend fun doWork(): Result {
         val remoteUrl = inputData.getString(DownloadWorkContract.KEY_REMOTE_URL).orEmpty()
         val sourceUrl = inputData.getString(DownloadWorkContract.KEY_SOURCE_URL).orEmpty()
         val baseName = inputData.getString(DownloadWorkContract.KEY_BASE_NAME).orEmpty()
+        val platformName = inputData.getString(DownloadWorkContract.KEY_PLATFORM).orEmpty()
+        val formatSelector = inputData.getString(DownloadWorkContract.KEY_FORMAT_SELECTOR)
         val fromQuickShare = inputData.getBoolean(DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN, false)
         val mediaType = try {
             MediaType.valueOf(inputData.getString(DownloadWorkContract.KEY_MEDIA_TYPE).orEmpty())
@@ -118,7 +134,7 @@ class MediaDownloadWorker(
             null
         }
 
-        if (remoteUrl.isBlank() || baseName.isBlank() || mediaType == null) {
+        if ((remoteUrl.isBlank() && sourceUrl.isBlank()) || baseName.isBlank() || mediaType == null) {
             return Result.failure(
                 workDataOf(DownloadWorkContract.KEY_ERROR to "La descarga recibió datos incompletos."),
             )
@@ -127,9 +143,17 @@ class MediaDownloadWorker(
         return try {
             createNotificationChannels()
             setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to DownloadWorkContract.UNKNOWN_PROGRESS))
-            setForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
+            safeSetForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
             DownloadConcurrencyLimiter.run {
-                executeTransfer(remoteUrl, sourceUrl, baseName, mediaType, fromQuickShare)
+                executeTransfer(
+                    remoteUrl = remoteUrl,
+                    sourceUrl = sourceUrl,
+                    baseName = baseName,
+                    mediaType = mediaType,
+                    platformName = platformName,
+                    formatSelector = formatSelector,
+                    fromQuickShare = fromQuickShare,
+                )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -155,59 +179,85 @@ class MediaDownloadWorker(
         sourceUrl: String,
         baseName: String,
         mediaType: MediaType,
+        platformName: String,
+        formatSelector: String?,
         fromQuickShare: Boolean,
     ): Result {
         val profile = DevicePerformance.current(applicationContext)
         var lastWorkProgress = DownloadWorkContract.UNKNOWN_PROGRESS
         var lastNotificationProgress = DownloadWorkContract.UNKNOWN_PROGRESS
         var lastNotificationAt = SystemClock.elapsedRealtime()
-        val downloader = NativeDownloader(applicationContext)
 
-        suspend fun transfer(url: String): DownloadedFile {
-            return downloader.download(
-                remoteUrl = url,
-                baseName = baseName,
-                mediaType = mediaType,
-            ) { progress ->
-                val progressCode = progress ?: DownloadWorkContract.UNKNOWN_PROGRESS
-                if (progressCode != lastWorkProgress) {
-                    lastWorkProgress = progressCode
-                    setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to progressCode))
-                }
+        val reportProgress: suspend (Int?) -> Unit = { progress ->
+            val progressCode = progress ?: DownloadWorkContract.UNKNOWN_PROGRESS
+            if (progressCode != lastWorkProgress) {
+                lastWorkProgress = progressCode
+                setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to progressCode))
+            }
 
-                val now = SystemClock.elapsedRealtime()
-                val difference = if (lastNotificationProgress < 0 || progressCode < 0) {
-                    Int.MAX_VALUE
-                } else {
-                    abs(progressCode - lastNotificationProgress)
-                }
-                val notificationDue = progressCode == 100 ||
-                    (progressCode != lastNotificationProgress &&
-                        (difference >= profile.notificationProgressStep ||
-                            now - lastNotificationAt >= profile.notificationProgressIntervalMs))
+            val now = SystemClock.elapsedRealtime()
+            val difference = if (lastNotificationProgress < 0 || progressCode < 0) {
+                Int.MAX_VALUE
+            } else {
+                abs(progressCode - lastNotificationProgress)
+            }
+            val notificationDue = progressCode == 100 ||
+                (progressCode != lastNotificationProgress &&
+                    (difference >= profile.notificationProgressStep ||
+                        now - lastNotificationAt >= profile.notificationProgressIntervalMs))
 
-                if (notificationDue) {
-                    lastNotificationProgress = progressCode
-                    lastNotificationAt = now
-                    setForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
-                }
+            if (notificationDue) {
+                lastNotificationProgress = progressCode
+                lastNotificationAt = now
+                safeSetForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
             }
         }
 
-        val file = try {
-            transfer(remoteUrl)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (firstError: Exception) {
-            if (!shouldRefreshDirectUrl(firstError) || sourceUrl.isBlank()) throw firstError
-
-            val refreshedVideo = SocialVideoApi().fetchVideo(sourceUrl, forceRefresh = true)
-            val refreshedUrl = when (mediaType) {
-                MediaType.VIDEO -> refreshedVideo.videoUrl
-                MediaType.AUDIO -> refreshedVideo.audioUrl
+        val isYouTube = platformName == SourcePlatform.YOUTUBE.name ||
+            YouTubeVideoApi.isYouTubeUrl(sourceUrl)
+        val file = if (isYouTube) {
+            val ytUrl = sourceUrl.ifBlank { remoteUrl }
+            val ytDownloader = YouTubeDownloader(applicationContext)
+            try {
+                ytDownloader.download(
+                    sourceUrl = ytUrl,
+                    baseName = baseName,
+                    mediaType = mediaType,
+                    formatSelector = formatSelector,
+                    processId = id.toString(),
+                    onProgress = reportProgress,
+                )
+            } catch (cancelled: CancellationException) {
+                YouTubeEngine.destroyProcess(id.toString())
+                throw cancelled
             }
-            if (refreshedUrl.isBlank() || refreshedUrl == remoteUrl) throw firstError
-            transfer(refreshedUrl)
+        } else {
+            val downloader = NativeDownloader(applicationContext)
+            try {
+                downloader.download(
+                    remoteUrl = remoteUrl,
+                    baseName = baseName,
+                    mediaType = mediaType,
+                    onProgress = reportProgress,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (firstError: Exception) {
+                if (!shouldRefreshDirectUrl(firstError) || sourceUrl.isBlank()) throw firstError
+
+                val refreshedVideo = SocialVideoApi(applicationContext).fetchVideo(sourceUrl, forceRefresh = true)
+                val refreshedUrl = when (mediaType) {
+                    MediaType.VIDEO -> refreshedVideo.videoUrl
+                    MediaType.AUDIO -> refreshedVideo.audioUrl
+                }
+                if (refreshedUrl.isBlank() || refreshedUrl == remoteUrl) throw firstError
+                downloader.download(
+                    remoteUrl = refreshedUrl,
+                    baseName = baseName,
+                    mediaType = mediaType,
+                    onProgress = reportProgress,
+                )
+            }
         }
 
         withContext(Dispatchers.IO) {
@@ -222,9 +272,15 @@ class MediaDownloadWorker(
             mediaType = mediaType,
           )
         }
+        val folderName = com.angel.savedrop.environment.VariantAccess.downloadDirectory
+        val savedMessage = if (folderName == "SaveDrop") {
+            "${file.fileName} se guardó en Descargas/SaveDrop."
+        } else {
+            "${file.fileName} se guardó en Descargas/$folderName."
+        }
         showFinishedNotification(
             title = "Descarga completada",
-            message = "${file.fileName} se guardó en Descargas/SaveDrop.",
+            message = savedMessage,
             success = true,
         )
 
@@ -286,9 +342,21 @@ class MediaDownloadWorker(
         )
     }
 
+    private suspend fun safeSetForeground(info: ForegroundInfo) {
+        try {
+            setForeground(info)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (blocked: IllegalStateException) {
+            android.util.Log.w("SaveDropDownload", "Foreground service start skipped for $id", blocked)
+        }
+    }
+
     private fun mediaLabel(mediaType: MediaType, sourceUrl: String): String {
         val kind = if (mediaType == MediaType.VIDEO) "video" else "audio"
         val platform = when {
+            sourceUrl.contains("youtube.com", ignoreCase = true) ||
+                sourceUrl.contains("youtu.be", ignoreCase = true) -> " de YouTube"
             sourceUrl.contains("tiktok.com", ignoreCase = true) -> " de TikTok"
             sourceUrl.contains("x.com", ignoreCase = true) ||
                 sourceUrl.contains("twitter.com", ignoreCase = true) ||

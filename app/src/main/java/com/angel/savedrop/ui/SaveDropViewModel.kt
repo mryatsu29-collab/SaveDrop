@@ -25,7 +25,11 @@ import com.angel.savedrop.data.HistoryStore
 import com.angel.savedrop.data.MediaDownloadWorker
 import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.SocialVideoApi
+import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.ThemeMode
+import com.angel.savedrop.data.YouTubeEngine
+import com.angel.savedrop.data.YouTubeVideoApi
+import com.yausername.youtubedl_android.YoutubeDL
 import com.angel.savedrop.performance.DevicePerformance
 import com.angel.savedrop.performance.DeviceTier
 import kotlinx.coroutines.CancellationException
@@ -54,7 +58,7 @@ data class DownloadOutcome(
 
 class SaveDropViewModel(application: Application) : AndroidViewModel(application) {
     private val performance = DevicePerformance.initialize(application)
-    private val api = SocialVideoApi()
+    private val api = SocialVideoApi(application)
     private val historyStore = HistoryStore(application)
     private val downloadHistory = DownloadHistoryRepository.get(application)
     private val workManager by lazy(LazyThreadSafetyMode.NONE) { WorkManager.getInstance(application) }
@@ -85,6 +89,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     val downloadOutcomes = _downloadOutcomes.asStateFlow()
     private val _historyState = MutableStateFlow(HistoryUiState())
     val historyState: StateFlow<HistoryUiState> = _historyState.asStateFlow()
+    private val _ytDlpVersion = MutableStateFlow<String?>(null)
+    val ytDlpVersion: StateFlow<String?> = _ytDlpVersion.asStateFlow()
+    private val _updatingYouTubeEngine = MutableStateFlow(false)
+    val updatingYouTubeEngine: StateFlow<Boolean> = _updatingYouTubeEngine.asStateFlow()
 
     fun ensureHistoryLoaded() {
         if (historyBootstrapJob != null) return
@@ -238,6 +246,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 error = "",
                 notice = initialNotice,
                 video = null,
+                selectedQualityId = "",
                 lastDownloadedFile = null,
             )
         }
@@ -251,6 +260,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         isLoading = false,
                         video = video,
+                        selectedQualityId = video.qualityOptions.firstOrNull()?.id.orEmpty(),
                         error = "",
                         notice = if (video.audioUrl.isNotBlank()) {
                             "Video listo. Elige el formato que quieres guardar."
@@ -293,8 +303,13 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 delay(RETRY_DELAY_MS * attempt)
             }
 
+            val timeoutMs = if (YouTubeVideoApi.isYouTubeUrl(normalizedUrl)) {
+                YOUTUBE_ANALYSIS_TIMEOUT_MS
+            } else {
+                ANALYSIS_ATTEMPT_TIMEOUT_MS
+            }
             try {
-                return withTimeout(ANALYSIS_ATTEMPT_TIMEOUT_MS) {
+                return withTimeout(timeoutMs) {
                     api.fetchVideo(normalizedUrl)
                 }
             } catch (timeout: TimeoutCancellationException) {
@@ -320,10 +335,20 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         return RETRYABLE_ANALYSIS_MESSAGES.any { token -> message.contains(token) } || error is IllegalStateException
     }
 
+    fun selectQuality(qualityId: String) {
+        _uiState.update { state ->
+            if (state.selectedQualityId == qualityId) state else state.copy(selectedQualityId = qualityId)
+        }
+    }
+
     /** Queues a transfer. Different videos/media types run in parallel through WorkManager. */
-    fun download(mediaType: MediaType, fromQuickShare: Boolean = false): Boolean {
+    fun download(
+        mediaType: MediaType,
+        fromQuickShare: Boolean = false,
+        qualityId: String? = null,
+    ): Boolean {
         return try {
-            enqueueDownload(mediaType, fromQuickShare)
+            enqueueDownload(mediaType, fromQuickShare, qualityId)
         } catch (error: Exception) {
             android.util.Log.e("SaveDropDownload", "Could not enqueue download", error)
             showError("No se pudo preparar la descarga. Intenta analizar el enlace de nuevo.")
@@ -352,7 +377,11 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun enqueueDownload(mediaType: MediaType, fromQuickShare: Boolean): Boolean {
+    private fun enqueueDownload(
+        mediaType: MediaType,
+        fromQuickShare: Boolean,
+        explicitQualityId: String?,
+    ): Boolean {
         val current = _uiState.value
         val video = current.video ?: return false
         val downloadKey = DownloadWorkContract.downloadKey(video.platform, video.id, mediaType)
@@ -371,8 +400,15 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             return false
         }
 
+        val activeQualityId = explicitQualityId ?: current.selectedQualityId
+        val selectedOption = if (mediaType == MediaType.VIDEO && video.platform == SourcePlatform.YOUTUBE) {
+            video.qualityOptions.firstOrNull { it.id == activeQualityId } ?: video.qualityOptions.firstOrNull()
+        } else {
+            null
+        }
         val suffix = if (mediaType == MediaType.VIDEO) "video" else "audio"
-        val baseName = "savedrop-${sanitize(video.id)}-$suffix"
+        val qualitySuffix = selectedOption?.maxHeight?.takeIf { it > 0 }?.let { "-${it}p" }.orEmpty()
+        val baseName = "savedrop-${sanitize(video.id)}$qualitySuffix-$suffix"
         val request = OneTimeWorkRequestBuilder<MediaDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -386,6 +422,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     DownloadWorkContract.KEY_AUTHOR_NAME to video.author.nickname.take(120),
                     DownloadWorkContract.KEY_COVER_URL to video.coverUrl.takeIf { it.length <= 2048 }.orEmpty(),
                     DownloadWorkContract.KEY_DURATION_MS to video.durationSeconds.coerceAtLeast(0) * 1_000L,
+                    DownloadWorkContract.KEY_PLATFORM to video.platform.name,
+                    DownloadWorkContract.KEY_FORMAT_SELECTOR to selectedOption?.formatSelector.orEmpty(),
                 ),
             )
             .setConstraints(
@@ -594,9 +632,21 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun savePlaybackPosition(recordId: Long, positionMs: Long) {
+        val cleanPosition = positionMs.coerceAtLeast(0L)
+        _historyState.update { state ->
+            if (state.records.none { it.id == recordId && it.lastPositionMs != cleanPosition }) {
+                state
+            } else {
+                state.copy(
+                    records = state.records.map { record ->
+                        if (record.id == recordId) record.copy(lastPositionMs = cleanPosition) else record
+                    },
+                )
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                downloadHistory.updatePlaybackPosition(recordId, positionMs)
+                downloadHistory.updatePlaybackPosition(recordId, cleanPosition)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -894,9 +944,19 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                         } else if (remainingActiveCount > 0) {
                             "Descarga completada. Quedan $remainingActiveCount en segundo plano."
                         } else if (downloadedFile != null) {
-                            "Guardado en Descargas/SaveDrop como ${downloadedFile.fileName}."
+                            val folderName = com.angel.savedrop.environment.VariantAccess.downloadDirectory
+                            if (folderName == "SaveDrop") {
+                                "Guardado en Descargas/SaveDrop como ${downloadedFile.fileName}."
+                            } else {
+                                "Guardado en Descargas/$folderName como ${downloadedFile.fileName}."
+                            }
                         } else {
-                            "Descarga completada y guardada en Descargas/SaveDrop."
+                            val folderName = com.angel.savedrop.environment.VariantAccess.downloadDirectory
+                            if (folderName == "SaveDrop") {
+                                "Descarga completada y guardada en Descargas/SaveDrop."
+                            } else {
+                                "Descarga completada y guardada en Descargas/$folderName."
+                            }
                         },
                     )
                 }
@@ -909,7 +969,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     ?.takeIf { it.isNotBlank() }
                     ?: "No se pudo guardar uno de los archivos."
                 _uiState.update { state ->
-                    if (state.isLoading) state else state.copy(error = "", notice = "Una descarga falló: $message")
+                    if (state.isLoading) state else state.copy(error = message, notice = "")
                 }
             }
 
@@ -959,6 +1019,39 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         analysisJob = null
     }
 
+    fun loadYouTubeVersionIfNeeded() {
+        if (_ytDlpVersion.value != null) return
+        viewModelScope.launch {
+            _ytDlpVersion.value = runCatching {
+                YouTubeEngine.versionName(getApplication())
+            }.getOrNull().orEmpty()
+        }
+    }
+
+    fun updateYouTubeEngine() {
+        if (_updatingYouTubeEngine.value) return
+        _updatingYouTubeEngine.value = true
+        viewModelScope.launch {
+            try {
+                val status = YouTubeEngine.updateStable(getApplication())
+                _ytDlpVersion.value = YouTubeEngine.versionName(getApplication()).orEmpty()
+                when (status) {
+                    YoutubeDL.UpdateStatus.DONE ->
+                        showNotice("Motor de YouTube actualizado correctamente.")
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE, null ->
+                        showNotice("El motor de YouTube ya está en la última versión.")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e("SaveDropYouTube", "yt-dlp update failed", error)
+                showError("No se pudo actualizar el motor de YouTube. Comprueba tu conexión.")
+            } finally {
+                _updatingYouTubeEngine.value = false
+            }
+        }
+    }
+
     private fun detachDownloadsObserver() {
         val liveData = downloadsLiveData
         val observer = downloadsObserver
@@ -1000,6 +1093,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         val INVALID_FILE_CHARACTERS = Regex("[^a-zA-Z0-9_-]")
         const val ANALYSIS_ATTEMPTS = 2
         const val ANALYSIS_ATTEMPT_TIMEOUT_MS = 16_000L
+        const val YOUTUBE_ANALYSIS_TIMEOUT_MS = 45_000L
         const val RETRY_DELAY_MS = 650L
         const val HISTORY_SEARCH_DEBOUNCE_MS = 210L
         const val MAX_HISTORY_SEARCH_LENGTH = 200
@@ -1010,6 +1104,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             "privado",
             "eliminada",
             "eliminado",
+            "no está disponible",
+            "verificación de cuenta",
             "no contiene",
             "no existe",
             "enlace no es válido",

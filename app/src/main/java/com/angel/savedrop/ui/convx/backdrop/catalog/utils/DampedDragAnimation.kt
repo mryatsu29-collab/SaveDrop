@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,6 +65,7 @@ class DampedDragAnimation(
     // Finger position is authoritative during a gesture. Springs own only settling.
     private var displayedValue by mutableFloatStateOf(initialValue)
     private var trackedVelocity by mutableFloatStateOf(0f)
+    private var overscrollFraction by mutableFloatStateOf(0f)
     private var lastSampleTime = 0L
     private var lastSampleValue = initialValue
     private val pressProgressAnimation =
@@ -72,12 +74,15 @@ class DampedDragAnimation(
         Animatable(initialScale, 0.001f)
     private val scaleYAnimation =
         Animatable(initialScale, 0.001f)
+    private val overscrollAnimation =
+        Animatable(0f, 0.001f)
 
     // SaveDrop integration: one owner per channel. A new gesture cancels the old
     // release waiter so it cannot shrink the puck during the next gesture.
     private var positionJob: Job? = null
     private var shapeJob: Job? = null
     private var releaseJob: Job? = null
+    private var decayJob: Job? = null
     private var requestedValue = initialValue
 
     val value: Float get() = displayedValue
@@ -87,6 +92,8 @@ class DampedDragAnimation(
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = trackedVelocity
+    /** Bounded elastic stretch fraction when dragging beyond endpoints (`-0.08f..0.08f`). */
+    val overscroll: Float get() = overscrollFraction
 
     val modifier: Modifier = Modifier.pointerInput(Unit) {
         inspectDragGestures(
@@ -110,6 +117,8 @@ class DampedDragAnimation(
     fun press() {
         releaseJob?.cancel()
         shapeJob?.cancel()
+        decayJob?.cancel()
+        trackedVelocity = 0f
         lastSampleTime = 0L
         lastSampleValue = value
         if (disableMotion()) return
@@ -123,6 +132,9 @@ class DampedDragAnimation(
 
     fun release() {
         releaseJob?.cancel()
+        decayJob?.cancel()
+        trackedVelocity = 0f
+        lastSampleTime = 0L
         releaseJob = animationScope.launch {
             awaitFrame()
             if (value != targetValue) {
@@ -135,25 +147,36 @@ class DampedDragAnimation(
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
             launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+            if (overscrollFraction != 0f) {
+                launch {
+                    overscrollAnimation.snapTo(overscrollFraction)
+                    if (disableMotion() || reducedMotion()) {
+                        overscrollAnimation.snapTo(0f)
+                        overscrollFraction = 0f
+                    } else {
+                        overscrollAnimation.animateTo(0f, scaleXAnimationSpec) {
+                            overscrollFraction = this.value
+                        }
+                        overscrollFraction = 0f
+                    }
+                }
+            }
         }
     }
 
     /**
      * Set the value immediately, with no animation of its own.
-     *
-     * For following an external driver frame by frame — the tab pager's own scroll
-     * position, say. [updateValue] would spring toward each sample and so trail the
-     * driver by a frame or more, and [animateToValue] would additionally press-grow
-     * the puck on every single sample.
-     *
-     * Suspend rather than launching internally so the caller keeps ONE collector
-     * coroutine for the whole gesture instead of starting a fresh one per frame.
      */
     suspend fun snapValue(value: Float) {
         positionJob?.cancel()
+        decayJob?.cancel()
         requestedValue = value.coerceIn(valueRange)
         displayedValue = requestedValue
-        valueAnimation.snapTo(value.coerceIn(valueRange))
+        trackedVelocity = 0f
+        overscrollFraction = 0f
+        lastSampleTime = 0L
+        lastSampleValue = requestedValue
+        valueAnimation.snapTo(requestedValue)
     }
 
     /** No coroutine, no queued spring and no interpolation between finger samples. */
@@ -161,9 +184,38 @@ class DampedDragAnimation(
         if (!value.isFinite()) return
         positionJob?.cancel()
         positionJob = null
+        val min = valueRange.start
+        val max = valueRange.endInclusive
+        val span = (max - min).coerceAtLeast(0.0001f)
+        val rawOverscroll = when {
+            value < min -> (value - min) / span
+            value > max -> (value - max) / span
+            else -> 0f
+        }
+        overscrollFraction = if (rawOverscroll == 0f || reducedMotion() || disableMotion()) {
+            0f
+        } else {
+            kotlin.math.tanh(rawOverscroll * 2.5f) * 0.075f
+        }
         requestedValue = value.coerceIn(valueRange)
         displayedValue = requestedValue
         updateVelocity(timeNanos)
+        scheduleVelocityDecay()
+    }
+
+    private fun scheduleVelocityDecay() {
+        if (abs(trackedVelocity) < 0.01f) return
+        decayJob?.cancel()
+        decayJob = animationScope.launch {
+            var prevNanos = withFrameNanos { it }
+            while (abs(trackedVelocity) >= 0.01f) {
+                val nowNanos = withFrameNanos { it }
+                val dt = ((nowNanos - prevNanos) / 1_000_000_000f).coerceIn(1f / 240f, 0.1f)
+                prevNanos = nowNanos
+                trackedVelocity *= exp(-dt / 0.045f)
+            }
+            trackedVelocity = 0f
+        }
     }
 
     fun updateValue(value: Float) {

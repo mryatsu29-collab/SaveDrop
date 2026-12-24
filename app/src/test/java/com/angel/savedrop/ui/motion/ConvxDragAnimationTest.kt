@@ -94,4 +94,54 @@ class ConvxDragAnimationTest {
             assertEquals(0f, drag.value, 0.001f)
         } finally { h.job.cancel() }
     }
+
+    @Test fun releaseAndSnapValueResetVelocityAndDecayReducesVelocity() {
+        val h = Harness()
+        try {
+            val drag = h.drag()
+            drag.press()
+            drag.dragTo(0.2f, 1_000_000_000L)
+            drag.dragTo(1.4f, 1_032_000_000L)
+            assertTrue("Expected positive drag velocity", drag.velocity > 0f)
+
+            val peaked = drag.velocity
+            h.frames(30)
+            assertTrue(
+                "Expected frame-clock exponential decay (peaked=$peaked, now=${drag.velocity})",
+                kotlin.math.abs(drag.velocity) < kotlin.math.abs(peaked),
+            )
+
+            drag.dragTo(1.8f, 2_000_000_000L)
+            assertTrue(drag.velocity != 0f)
+            drag.release()
+            assertEquals(0f, drag.velocity, 0f)
+
+            drag.press()
+            drag.dragTo(0.5f, 3_000_000_000L)
+            drag.dragTo(1.5f, 3_020_000_000L)
+            assertTrue(drag.velocity != 0f)
+            h.scope.launch { drag.snapValue(1.0f) }
+            assertEquals(1.0f, drag.value, 0f)
+            assertEquals(0f, drag.velocity, 0f)
+        } finally { h.job.cancel() }
+    }
+
+    @Test fun overdragProducesBoundedOverscrollAndSpringsBackOnRelease() {
+        val h = Harness()
+        try {
+            val drag = h.drag()
+            drag.press()
+            drag.dragTo(3.5f, 1_000_000_000L)
+            assertTrue("Expected positive overscroll, got ${drag.overscroll}", drag.overscroll > 0f && drag.overscroll <= 0.08f)
+            assertEquals(2f, drag.value, 0f)
+
+            drag.dragTo(-1.0f, 1_016_666_667L)
+            assertTrue("Expected negative overscroll, got ${drag.overscroll}", drag.overscroll < 0f && drag.overscroll >= -0.08f)
+            assertEquals(0f, drag.value, 0f)
+
+            drag.release()
+            h.frames(90)
+            assertEquals(0f, drag.overscroll, 0.001f)
+        } finally { h.job.cancel() }
+    }
 }

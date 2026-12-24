@@ -251,7 +251,7 @@ private class DrawBackdropElement(
         // lambdas — re-sampled the screen and re-ran saturation/blur/lens.
         val captureChanged =
             node.backdrop !== backdrop ||
-                node.shapeProvider !== shapeProvider ||
+                node.shapeProvider != shapeProvider ||
                 node.effects !== effects ||
                 node.layerBlock !== layerBlock ||
                 node.onDrawBackdrop !== onDrawBackdrop ||
@@ -392,6 +392,7 @@ private class DrawBackdropNode(
     private var recordedBackdropOffset: Offset? = null
     private var recordedBackdropSize: IntSize = IntSize.Zero
     private var recordedMapping: BackdropMapping? = null
+    private var activeFrameMapping: BackdropMapping? = null
 
     private fun currentMapping(): BackdropMapping? {
         val source = (backdrop as? LayerBackdrop)?.layerCoordinates ?: return null
@@ -432,12 +433,20 @@ private class DrawBackdropNode(
             canvas.scale(scale, scale)
         }
         onDrawBackdrop {
-            with(backdrop) {
-                drawBackdrop(
-                    density = effectScope,
-                    coordinates = layoutCoordinates,
-                    layerBlock = layerBlock
-                )
+            val mapped = activeFrameMapping
+            val layerBackdrop = backdrop as? LayerBackdrop
+            if (layerBackdrop != null && mapped != null) {
+                with(layerBackdrop) {
+                    drawBackdropMapped(mapped, layoutCoordinates)
+                }
+            } else {
+                with(backdrop) {
+                    drawBackdrop(
+                        density = effectScope,
+                        coordinates = layoutCoordinates,
+                        layerBlock = layerBlock
+                    )
+                }
             }
         }
         if (scale != 1f) {
@@ -464,8 +473,9 @@ private class DrawBackdropNode(
             ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
             ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
         )
-        val offset = currentBackdropOffset()
         val mapping = currentMapping()
+        val hasStaticRegions = (backdrop as? LayerBackdrop)?.staticRegions?.isNotEmpty() == true
+        val offset = if (hasStaticRegions) currentBackdropOffset() else null
         val geometryChanged = surfaceDirty ||
             mapping != recordedMapping ||
             offset != recordedBackdropOffset ||
@@ -482,7 +492,12 @@ private class DrawBackdropNode(
         val layer = pool.getOrPut(bucket) {
             recorded = true
             val newLayer = requireGraphicsContext().createGraphicsLayer()
-            recordLayer(this@DrawBackdropNode, newLayer, size = recordSize, block = recordBackdropBlock)
+            activeFrameMapping = mapping
+            try {
+                recordLayer(this@DrawBackdropNode, newLayer, size = recordSize, block = recordBackdropBlock)
+            } finally {
+                activeFrameMapping = null
+            }
             newLayer.renderEffect = effectScope.renderEffect
             newLayer
         }
@@ -518,8 +533,9 @@ private class DrawBackdropNode(
                 ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
             )
             val version = currentBackdropVersion()
-            val offset = currentBackdropOffset()
             val mapping = currentMapping()
+            val hasStaticRegions = (backdrop as? LayerBackdrop)?.staticRegions?.isNotEmpty() == true
+            val offset = if (hasStaticRegions) currentBackdropOffset() else null
 
             // Re-record only when the source pixels changed (version bump from the
             // source's own node) or this surface's size/position moved. Non-layer
@@ -546,12 +562,17 @@ private class DrawBackdropNode(
                 (geometryChanged || versionChanged) && !versionChangeIsElsewhere
             }
             if (needsRecord) {
-                recordLayer(
-                    this@DrawBackdropNode,
-                    layer,
-                    size = recordSize,
-                    block = recordBackdropBlock
-                )
+                activeFrameMapping = mapping
+                try {
+                    recordLayer(
+                        this@DrawBackdropNode,
+                        layer,
+                        size = recordSize,
+                        block = recordBackdropBlock
+                    )
+                } finally {
+                    activeFrameMapping = null
+                }
                 recordedBackdropVersion = version
                 recordedBackdropOffset = offset
                 recordedMapping = mapping

@@ -240,12 +240,15 @@ internal fun MediaThumbnail(
                 contentDescription = tr("Miniatura no disponible"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            is ThumbnailState.Ready -> Image(
-                bitmap = thumbnail.bitmap.asImageBitmap(),
-                contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
+            is ThumbnailState.Ready -> {
+                val imageBitmap = remember(thumbnail.bitmap) { thumbnail.bitmap.asImageBitmap() }
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
         }
     }
 }

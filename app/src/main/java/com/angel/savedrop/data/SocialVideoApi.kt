@@ -1,5 +1,6 @@
 package com.angel.savedrop.data
 
+import android.content.Context
 import android.os.SystemClock
 import kotlinx.coroutines.withContext
 import java.net.URI
@@ -14,8 +15,20 @@ interface VideoMetadataSource {
 
 /** Routes supported social links to the correct metadata resolver. */
 class SocialVideoApi(
-    private val sources: List<VideoMetadataSource> = listOf(TikWmApi(), TwitterVideoApi()),
+    private val sources: List<VideoMetadataSource> = listOf(
+        TikWmApi(),
+        TwitterVideoApi(),
+        YouTubeVideoApi(),
+    ),
 ) {
+    constructor(context: Context) : this(
+        sources = listOf(
+            TikWmApi(),
+            TwitterVideoApi(),
+            YouTubeVideoApi(context),
+        ),
+    )
+
     fun normalizeUrl(rawValue: String): String {
         val candidate = extractCandidate(rawValue)
         val uri = parseHttpsUri(candidate)
@@ -27,7 +40,7 @@ class SocialVideoApi(
         }
 
         val source = sources.firstOrNull { it.supports(uri) }
-            ?: throw IllegalArgumentException("Usa un enlace de TikTok, X o Twitter.")
+            ?: throw IllegalArgumentException("Usa un enlace de TikTok, X o YouTube.")
         return source.normalizeUrl(candidate)
     }
 
@@ -41,7 +54,7 @@ class SocialVideoApi(
 
         val resolvedUri = parseHttpsUri(resolvedUrl)
         val source = sources.firstOrNull { it.supports(resolvedUri) }
-            ?: throw IllegalArgumentException("El enlace corto no dirige a TikTok, X o Twitter.")
+            ?: throw IllegalArgumentException("El enlace corto no dirige a TikTok, X o YouTube.")
         val normalized = source.normalizeUrl(resolvedUrl)
 
         if (!forceRefresh) MetadataCache.get(normalized)?.let { return it }
@@ -51,7 +64,7 @@ class SocialVideoApi(
     private fun extractCandidate(rawValue: String): String {
         val trimmed = rawValue.trim()
         if (trimmed.isBlank()) {
-            throw IllegalArgumentException("Pega un enlace de TikTok, X o Twitter para continuar.")
+            throw IllegalArgumentException("Pega un enlace de TikTok, X o YouTube para continuar.")
         }
 
         val explicitLinks = URL_PATTERN.findAll(trimmed).map { it.value }.toList()
@@ -78,11 +91,21 @@ class SocialVideoApi(
             '?',
             '\u2026',
         )
-        return if (cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)) {
+        val withScheme = if (cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)) {
             cleaned
         } else {
             "https://$cleaned"
         }
+        return upgradeKnownHttpToHttps(withScheme)
+    }
+
+    private fun upgradeKnownHttpToHttps(url: String): String {
+        if (!url.startsWith("http://", ignoreCase = true)) return url
+        val httpsUrl = "https://${url.substring("http://".length)}"
+        val uri = runCatching { URI(httpsUrl) }.getOrNull() ?: return url
+        val host = uri.host?.lowercase().orEmpty()
+        if (host.isBlank()) return url
+        return if (host == TCO_HOST || sources.any { it.supports(uri) }) httpsUrl else url
     }
 
     private fun isSupportedCandidate(value: String): Boolean {
@@ -161,7 +184,7 @@ class SocialVideoApi(
         const val MAX_METADATA_CACHE_ITEMS = 12
         val URL_PATTERN = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
         val KNOWN_HOST_LINK_PATTERN = Regex(
-            """(?:[\w-]+\.)*(?:tiktok\.com|x\.com|twitter\.com|t\.co)/[^\s<>"']+""",
+            """(?:[\w-]+\.)*(?:tiktok\.com|x\.com|twitter\.com|t\.co|youtube\.com|youtube-nocookie\.com|youtu\.be)/[^\s<>"']+""",
             RegexOption.IGNORE_CASE,
         )
     }
