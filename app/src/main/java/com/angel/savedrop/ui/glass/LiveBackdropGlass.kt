@@ -18,19 +18,20 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.util.Log
+import android.view.Surface
 import android.view.View
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,38 +51,119 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import com.angel.savedrop.performance.GlassQuality
+import com.angel.savedrop.performance.VisualCapabilities
 import kotlinx.coroutines.isActive
 import kotlin.math.roundToInt
 
-/**
- * Owns a native RenderNode containing only the app content ComposeView.
- *
- * The overlay is hosted in a separate ComposeView, so the captured node never
- * contains the glass itself. This avoids the static/recursive copy that made
- * older versions look like a translucent gradient instead of live glass.
- */
+class BackdropContentTracker {
+    @Volatile
+    internal var generation: Long = 0L
+        private set
+
+    @Volatile
+    private var captureInProgress = false
+
+    fun markDrawn() {
+        if (!captureInProgress) generation++
+    }
+
+    internal fun beginCapture() {
+        captureInProgress = true
+    }
+
+    internal fun endCapture() {
+        captureInProgress = false
+    }
+}
+
 class LiveBackdropController(
     val sourceView: View,
-) {
+    private val lifecycle: Lifecycle,
+    private val contentTracker: BackdropContentTracker,
+) : DefaultLifecycleObserver {
     internal val sceneNode = RenderNode("SaveDrop live backdrop").apply {
         setUseCompositingLayer(true, null)
     }
-    private var lastFrameNanos: Long = Long.MIN_VALUE
+
+    @Volatile
+    internal var currentTilt: Offset = Offset.Zero
+        private set
+
+    private val sensorManager = sourceView.context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private var lifecycleStarted = false
+    private var motionEnabled = false
+    private var highRateSensor = false
+    private var sensorRegistered = false
+    private var filteredX = 0f
+    private var filteredY = 0f
+
+    private var capturedGeneration = Long.MIN_VALUE
     private var recordedWidth = 0
     private var recordedHeight = 0
 
-    internal fun capture(frameNanos: Long): Boolean {
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.values.size < 2) return
+            val rawX = (-event.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+            val rawY = (event.values[1] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+            val mapped = mapForDisplayRotation(rawX, rawY)
+            val alpha = if (highRateSensor) 0.115f else 0.16f
+            filteredX += (mapped.x - filteredX) * alpha
+            filteredY += (mapped.y - filteredY) * alpha
+            currentTilt = Offset(filteredX, filteredY)
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    init {
+        lifecycle.addObserver(this)
+    }
+
+    fun setMotionEnabled(enabled: Boolean, highRate: Boolean) {
+        val rateChanged = highRateSensor != highRate
+        motionEnabled = enabled
+        highRateSensor = highRate
+        if (rateChanged && sensorRegistered) unregisterSensor()
+        updateSensorRegistration()
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        lifecycleStarted = true
+        updateSensorRegistration()
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        lifecycleStarted = false
+        updateSensorRegistration()
+        currentTilt = Offset.Zero
+        filteredX = 0f
+        filteredY = 0f
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        unregisterSensor()
+        lifecycle.removeObserver(this)
+    }
+
+    internal fun capture(): Boolean {
         val width = sourceView.width
         val height = sourceView.height
         if (!sourceView.isAttachedToWindow || width <= 0 || height <= 0) return false
 
+        val sourceGeneration = contentTracker.generation
         if (
-            lastFrameNanos == frameNanos &&
+            capturedGeneration == sourceGeneration &&
             recordedWidth == width &&
             recordedHeight == height &&
             sceneNode.hasDisplayList()
@@ -91,24 +173,49 @@ class LiveBackdropController(
 
         sceneNode.setPosition(0, 0, width, height)
         val recordingCanvas = sceneNode.beginRecording(width, height)
-        sourceView.draw(recordingCanvas)
-        sceneNode.endRecording()
+        contentTracker.beginCapture()
+        try {
+            sourceView.draw(recordingCanvas)
+        } finally {
+            contentTracker.endCapture()
+            sceneNode.endRecording()
+        }
 
         recordedWidth = width
         recordedHeight = height
-        lastFrameNanos = frameNanos
+        capturedGeneration = contentTracker.generation
         return true
+    }
+
+    private fun updateSensorRegistration() {
+        val shouldRegister = lifecycleStarted && motionEnabled && motionSensor != null
+        if (shouldRegister && !sensorRegistered) {
+            val delay = if (highRateSensor) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_UI
+            sensorRegistered = sensorManager.registerListener(sensorListener, motionSensor, delay)
+        } else if (!shouldRegister && sensorRegistered) {
+            unregisterSensor()
+        }
+    }
+
+    private fun unregisterSensor() {
+        if (sensorRegistered) sensorManager.unregisterListener(sensorListener)
+        sensorRegistered = false
+    }
+
+    private fun mapForDisplayRotation(x: Float, y: Float): Offset {
+        return when (sourceView.display?.rotation ?: Surface.ROTATION_0) {
+            Surface.ROTATION_90 -> Offset(y, -x)
+            Surface.ROTATION_180 -> Offset(-x, -y)
+            Surface.ROTATION_270 -> Offset(-y, x)
+            else -> Offset(x, y)
+        }
     }
 }
 
-/**
- * A glass surface that samples a fresh native RenderNode every display frame.
- * On Android 13+ the sampled pixels are displaced by an AGSL RuntimeShader;
- * Android 12 keeps a live blurred duplicate as a fallback.
- */
 @Composable
 fun LiveBackdropGlassSurface(
     controller: LiveBackdropController,
+    capabilities: VisualCapabilities,
     modifier: Modifier = Modifier,
     cornerRadius: Dp,
     contentPadding: PaddingValues = PaddingValues(0.dp),
@@ -119,7 +226,6 @@ fun LiveBackdropGlassSurface(
 ) {
     val density = LocalDensity.current
     val renderer = remember(controller) { LiveGlassRenderer(controller) }
-    val tilt = rememberLiveTiltState()
 
     var frameNanos by remember { mutableLongStateOf(0L) }
     var positionInWindow by remember { mutableStateOf(Offset.Zero) }
@@ -128,34 +234,54 @@ fun LiveBackdropGlassSurface(
 
     val pressed by animateFloatAsState(
         targetValue = if (pointerDown) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        animationSpec = if (capabilities.motionEnabled) {
+            spring(dampingRatio = 0.82f, stiffness = 360f)
+        } else {
+            snap()
+        },
         label = "liveGlassPress",
     )
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(capabilities.frameIntervalNanos, capabilities.glassQuality) {
+        if (capabilities.glassQuality == GlassQuality.STATIC) return@LaunchedEffect
+        var lastPublished = Long.MIN_VALUE
         while (isActive) {
-            withFrameNanos { frameNanos = it }
+            withFrameNanos { now ->
+                if (
+                    lastPublished == Long.MIN_VALUE ||
+                    now - lastPublished + FRAME_TOLERANCE_NANOS >= capabilities.frameIntervalNanos
+                ) {
+                    frameNanos = now
+                    lastPublished = now
+                }
+            }
         }
     }
 
     val radiusPx = with(density) { cornerRadius.toPx() }
-    val overscanPx = with(density) { 76.dp.toPx() }
-    val isDark = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.25f
-
+    val overscanPx = when (capabilities.glassQuality) {
+        GlassQuality.REFRACTIVE_HIGH -> 72
+        GlassQuality.REFRACTIVE_BALANCED -> 54
+        GlassQuality.LIVE_BLUR -> 36
+        GlassQuality.STATIC -> 0
+    }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
             .shadow(elevation, shape, clip = false)
             .graphicsLayer {
-                scaleX = 1f + pressed * 0.004f
-                scaleY = 1f - pressed * 0.0015f
-                translationY = -pressed * 0.8f
+                if (capabilities.motionEnabled) {
+                    scaleX = 1f + pressed * 0.004f
+                    scaleY = 1f - pressed * 0.0015f
+                    translationY = -pressed * 0.8f
+                }
             }
             .onGloballyPositioned { coordinates ->
                 positionInWindow = coordinates.positionInWindow()
             }
-            .pointerInput(Unit) {
+            .pointerInput(capabilities.motionEnabled) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -174,21 +300,17 @@ fun LiveBackdropGlassSurface(
                 glassPositionInWindow = positionInWindow,
                 glassSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
                 cornerRadiusPx = radiusPx,
-                overscanPx = overscanPx.roundToInt(),
+                overscanPx = overscanPx,
                 touch = touch,
                 pressed = pressed,
-                tilt = tilt.value,
+                tilt = controller.currentTilt,
                 strength = strength,
                 tint = tint,
                 isDark = isDark,
+                capabilities = capabilities,
             )
         }
 
-        // This child must participate in measurement. Using matchParentSize()
-        // here makes it explicitly NOT define the parent Box size; because the
-        // Canvas also uses matchParentSize(), the whole glass surface can measure
-        // to 0 px tall inside a WRAP_CONTENT ComposeView. Padding the content
-        // directly gives the bar its real height, while the Canvas still matches it.
         Box(
             modifier = Modifier.padding(contentPadding),
             content = content,
@@ -206,19 +328,35 @@ private class LiveGlassRenderer(
     private val glassLocation = IntArray(2)
     private val clipPath = Path()
     private val clipRect = RectF()
+    private val borderRect = RectF()
+    private val innerRect = RectF()
 
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
+        blendMode = BlendMode.SCREEN
     }
 
-    private val runtimeEffect: RuntimeGlassEffect33? = if (Build.VERSION.SDK_INT >= 33) {
+    private var borderWidth = -1
+    private var borderHeight = -1
+    private var borderDark = false
+    private var highlightWidth = -1
+    private var highlightHeight = -1
+    private var highlightDark = false
+    private var highlightTiltX = Int.MIN_VALUE
+    private var highlightTiltY = Int.MIN_VALUE
+
+    private var runtimeEffect: RuntimeGlassEffect33? = if (Build.VERSION.SDK_INT >= 33) {
         RuntimeGlassEffect33.createOrNull()
+    } else {
+        null
+    }
+    private val blurEffects: BlurEffects31? = if (Build.VERSION.SDK_INT >= 31) {
+        runCatching { BlurEffects31() }
+            .onFailure { Log.e(TAG, "Could not create blur effects", it) }
+            .getOrNull()
     } else {
         null
     }
@@ -236,20 +374,100 @@ private class LiveGlassRenderer(
         strength: Float,
         tint: Color,
         isDark: Boolean,
+        capabilities: VisualCapabilities,
     ) {
         val width = glassSize.width
         val height = glassSize.height
         if (width <= 0 || height <= 0) return
 
-        val captured = controller.capture(frameNanos)
-        if (!captured || !canvas.isHardwareAccelerated) {
-            drawFallback(canvas, width, height, cornerRadiusPx, tint, isDark)
+        updateClip(width, height, cornerRadiusPx)
+        if (
+            capabilities.glassQuality == GlassQuality.STATIC ||
+            !canvas.isHardwareAccelerated ||
+            Build.VERSION.SDK_INT < 31
+        ) {
+            drawStaticFallback(canvas, width, height, cornerRadiusPx, tint, isDark, tilt, pressed)
+            return
+        }
+
+        val captured = controller.capture()
+        if (!captured) {
+            drawStaticFallback(canvas, width, height, cornerRadiusPx, tint, isDark, tilt, pressed)
             return
         }
 
         val expandedWidth = width + overscanPx * 2
         val expandedHeight = height + overscanPx * 2
+        recordCrop(
+            glassPositionInWindow = glassPositionInWindow,
+            expandedWidth = expandedWidth,
+            expandedHeight = expandedHeight,
+            overscanPx = overscanPx,
+        )
 
+        var runtimeShaderApplied = false
+
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            (capabilities.glassQuality == GlassQuality.REFRACTIVE_HIGH ||
+                capabilities.glassQuality == GlassQuality.REFRACTIVE_BALANCED)
+        ) {
+            val activeRuntimeEffect = runtimeEffect
+            if (activeRuntimeEffect != null) {
+                runtimeShaderApplied = runCatching {
+                    activeRuntimeEffect.update(
+                        bufferWidth = expandedWidth.toFloat(),
+                        bufferHeight = expandedHeight.toFloat(),
+                        glassOriginX = overscanPx.toFloat(),
+                        glassOriginY = overscanPx.toFloat(),
+                        glassWidth = width.toFloat(),
+                        glassHeight = height.toFloat(),
+                        cornerRadius = cornerRadiusPx,
+                        touchX = touch.x + overscanPx,
+                        touchY = touch.y + overscanPx,
+                        tiltX = tilt.x,
+                        tiltY = tilt.y,
+                        timeSeconds = (frameNanos % 60_000_000_000L) / 1_000_000_000f,
+                        pressed = pressed,
+                        strength = strength,
+                        tint = tint,
+                        darkMode = isDark,
+                        motionAmount = if (capabilities.motionEnabled) 1f else 0f,
+                        sampleQuality = capabilities.shaderSampleQuality,
+                    )
+                    activeRuntimeEffect.applyTo(cropNode)
+                    true
+                }.onFailure {
+                    Log.e(TAG, "Runtime glass failed; switching to compatible fallback", it)
+                    runtimeEffect = null
+                }.getOrDefault(false)
+            }
+        }
+
+        if (!runtimeShaderApplied) {
+            runCatching {
+                blurEffects?.applyTo(
+                    node = cropNode,
+                    strong = capabilities.glassQuality == GlassQuality.LIVE_BLUR,
+                )
+            }.onFailure {
+                Log.e(TAG, "Blur fallback failed; drawing unfiltered backdrop", it)
+            }
+        }
+
+        drawCropNode(canvas, overscanPx)
+        if (!runtimeShaderApplied) {
+            drawFallbackRefractionBands(canvas, width, height, overscanPx, tilt)
+        }
+        drawOpticalEdges(canvas, width, height, cornerRadiusPx, tint, isDark, tilt, pressed)
+    }
+
+    private fun recordCrop(
+        glassPositionInWindow: Offset,
+        expandedWidth: Int,
+        expandedHeight: Int,
+        overscanPx: Int,
+    ) {
         controller.sourceView.getLocationInWindow(sourceLocation)
         glassLocation[0] = glassPositionInWindow.x.roundToInt()
         glassLocation[1] = glassPositionInWindow.y.roundToInt()
@@ -264,83 +482,76 @@ private class LiveGlassRenderer(
         cropCanvas.drawRenderNode(controller.sceneNode)
         cropCanvas.restore()
         cropNode.endRecording()
+    }
 
-        when {
-            Build.VERSION.SDK_INT >= 33 && runtimeEffect != null -> {
-                runtimeEffect.update(
-                    bufferWidth = expandedWidth.toFloat(),
-                    bufferHeight = expandedHeight.toFloat(),
-                    glassOriginX = overscanPx.toFloat(),
-                    glassOriginY = overscanPx.toFloat(),
-                    glassWidth = width.toFloat(),
-                    glassHeight = height.toFloat(),
-                    cornerRadius = cornerRadiusPx,
-                    touchX = touch.x + overscanPx,
-                    touchY = touch.y + overscanPx,
-                    tiltX = tilt.x,
-                    tiltY = tilt.y,
-                    timeSeconds = (frameNanos % 60_000_000_000L) / 1_000_000_000f,
-                    pressed = pressed,
-                    strength = strength,
-                    tint = tint,
-                    darkMode = isDark,
-                )
-                cropNode.setRenderEffect(runtimeEffect.renderEffect)
-            }
-
-            Build.VERSION.SDK_INT >= 31 -> {
-                cropNode.setRenderEffect(
-                    RenderEffect.createBlurEffect(
-                        18f,
-                        18f,
-                        Shader.TileMode.CLAMP,
-                    ),
-                )
-            }
-
-            else -> Unit
-        }
-
-        clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
-        clipPath.reset()
-        clipPath.addRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
-
+    private fun drawCropNode(canvas: AndroidCanvas, overscanPx: Int) {
         canvas.save()
         canvas.clipPath(clipPath)
         canvas.translate(-overscanPx.toFloat(), -overscanPx.toFloat())
         canvas.drawRenderNode(cropNode)
         canvas.restore()
-
-        drawOpticalEdges(
-            canvas = canvas,
-            width = width,
-            height = height,
-            radius = cornerRadiusPx,
-            tint = tint,
-            isDark = isDark,
-            tilt = tilt,
-            pressed = pressed,
-        )
     }
 
-    private fun drawFallback(
+    private fun drawFallbackRefractionBands(
+        canvas: AndroidCanvas,
+        width: Int,
+        height: Int,
+        overscanPx: Int,
+        tilt: Offset,
+    ) {
+        val horizontalBand = (height * 0.18f).coerceIn(7f, 18f)
+        val verticalBand = (width * 0.035f).coerceIn(7f, 16f)
+        val shiftX = 2.4f + tilt.x * 2.2f
+        val shiftY = 2.4f + tilt.y * 2.2f
+
+        fun drawBand(left: Float, top: Float, right: Float, bottom: Float, dx: Float, dy: Float) {
+            val layer = canvas.saveLayerAlpha(left, top, right, bottom, 92)
+            canvas.clipPath(clipPath)
+            canvas.clipRect(left, top, right, bottom)
+            canvas.translate(-overscanPx + dx, -overscanPx + dy)
+            canvas.drawRenderNode(cropNode)
+            canvas.restoreToCount(layer)
+        }
+
+        drawBand(0f, 0f, width.toFloat(), horizontalBand, 0f, shiftY)
+        drawBand(0f, height - horizontalBand, width.toFloat(), height.toFloat(), 0f, -shiftY)
+        drawBand(0f, 0f, verticalBand, height.toFloat(), shiftX, 0f)
+        drawBand(width - verticalBand, 0f, width.toFloat(), height.toFloat(), -shiftX, 0f)
+    }
+
+    private fun updateClip(width: Int, height: Int, radius: Float) {
+        clipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        clipPath.reset()
+        clipPath.addRoundRect(clipRect, radius, radius, Path.Direction.CW)
+    }
+
+    private fun drawStaticFallback(
         canvas: AndroidCanvas,
         width: Int,
         height: Int,
         radius: Float,
         tint: Color,
         isDark: Boolean,
+        tilt: Offset,
+        pressed: Float,
     ) {
-        fallbackPaint.color = tint.copy(alpha = if (isDark) 0.22f else 0.42f).toArgb()
-        canvas.drawRoundRect(
+        fallbackPaint.shader = LinearGradient(
             0f,
             0f,
             width.toFloat(),
             height.toFloat(),
-            radius,
-            radius,
-            fallbackPaint,
+            intArrayOf(
+                if (isDark) AndroidColor.argb(230, 24, 34, 46) else AndroidColor.argb(238, 255, 255, 255),
+                if (isDark) AndroidColor.argb(220, 11, 21, 33) else AndroidColor.argb(224, 235, 244, 252),
+            ),
+            null,
+            Shader.TileMode.CLAMP,
         )
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, fallbackPaint)
+        fallbackPaint.shader = null
+        fallbackPaint.color = tint.copy(alpha = if (isDark) 0.10f else 0.08f).toArgb()
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, fallbackPaint)
+        drawOpticalEdges(canvas, width, height, radius, tint, isDark, tilt, pressed)
     }
 
     private fun drawOpticalEdges(
@@ -353,47 +564,62 @@ private class LiveGlassRenderer(
         tilt: Offset,
         pressed: Float,
     ) {
-        val rect = RectF(0.75f, 0.75f, width - 0.75f, height - 0.75f)
-        val diagonal = LinearGradient(
-            0f,
-            0f,
-            width.toFloat(),
-            height.toFloat(),
-            intArrayOf(
-                AndroidColor.argb(if (isDark) 142 else 190, 255, 255, 255),
-                AndroidColor.argb(if (isDark) 28 else 48, 255, 255, 255),
-                AndroidColor.argb(8, 255, 255, 255),
-                AndroidColor.argb(if (isDark) 54 else 70, 190, 226, 255),
-            ),
-            floatArrayOf(0f, 0.28f, 0.63f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        borderPaint.shader = diagonal
+        borderRect.set(0.75f, 0.75f, width - 0.75f, height - 0.75f)
+        if (borderWidth != width || borderHeight != height || borderDark != isDark) {
+            borderWidth = width
+            borderHeight = height
+            borderDark = isDark
+            borderPaint.shader = LinearGradient(
+                0f,
+                0f,
+                width.toFloat(),
+                height.toFloat(),
+                intArrayOf(
+                    AndroidColor.argb(if (isDark) 150 else 205, 255, 255, 255),
+                    AndroidColor.argb(if (isDark) 34 else 58, 255, 255, 255),
+                    AndroidColor.argb(10, 255, 255, 255),
+                    AndroidColor.argb(if (isDark) 66 else 82, 183, 224, 255),
+                    AndroidColor.argb(if (isDark) 34 else 46, 235, 194, 255),
+                ),
+                floatArrayOf(0f, 0.24f, 0.57f, 0.82f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
         borderPaint.strokeWidth = 1.35f + pressed * 0.45f
-        canvas.drawRoundRect(rect, radius, radius, borderPaint)
-        borderPaint.shader = null
+        canvas.drawRoundRect(borderRect, radius, radius, borderPaint)
 
-        val innerAlpha = if (isDark) 38 else 28
-        innerPaint.color = AndroidColor.argb(innerAlpha, 0, 0, 0)
+        innerPaint.color = AndroidColor.argb(if (isDark) 42 else 28, 0, 0, 0)
         innerPaint.strokeWidth = 1.15f
+        innerRect.set(2.4f, 2.4f, width - 2.4f, height - 2.4f)
         canvas.drawRoundRect(
-            RectF(2.4f, 2.4f, width - 2.4f, height - 2.4f),
+            innerRect,
             (radius - 1.8f).coerceAtLeast(0f),
             (radius - 1.8f).coerceAtLeast(0f),
             innerPaint,
         )
 
-        val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            blendMode = BlendMode.SCREEN
-            shader = LinearGradient(
-                width * (0.12f + tilt.x * 0.08f),
+        val tiltBucketX = (tilt.x * 12f).roundToInt()
+        val tiltBucketY = (tilt.y * 12f).roundToInt()
+        if (
+            highlightWidth != width ||
+            highlightHeight != height ||
+            highlightDark != isDark ||
+            highlightTiltX != tiltBucketX ||
+            highlightTiltY != tiltBucketY
+        ) {
+            highlightWidth = width
+            highlightHeight = height
+            highlightDark = isDark
+            highlightTiltX = tiltBucketX
+            highlightTiltY = tiltBucketY
+            highlightPaint.shader = LinearGradient(
+                width * (0.12f + tiltBucketX / 150f),
                 -height * 0.1f,
-                width * (0.62f + tilt.x * 0.10f),
-                height * 0.72f,
+                width * (0.62f + tiltBucketX / 120f),
+                height * (0.72f + tiltBucketY / 160f),
                 intArrayOf(
                     AndroidColor.TRANSPARENT,
-                    AndroidColor.argb(if (isDark) 24 else 36, 255, 255, 255),
+                    AndroidColor.argb(if (isDark) 29 else 43, 255, 255, 255),
                     AndroidColor.TRANSPARENT,
                 ),
                 floatArrayOf(0f, 0.5f, 1f),
@@ -413,9 +639,21 @@ private class LiveGlassRenderer(
         )
         canvas.restore()
 
-        // Tiny cool environmental lift only; the body is always the refracted scene.
         fallbackPaint.color = tint.copy(alpha = if (isDark) 0.035f else 0.018f).toArgb()
         canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, fallbackPaint)
+    }
+}
+
+private const val FRAME_TOLERANCE_NANOS = 1_500_000L
+private const val TAG = "SaveDropLiveGlass"
+
+@RequiresApi(31)
+private class BlurEffects31 {
+    private val strongEffect = RenderEffect.createBlurEffect(16f, 16f, Shader.TileMode.CLAMP)
+    private val subtleEffect = RenderEffect.createBlurEffect(13f, 13f, Shader.TileMode.CLAMP)
+
+    fun applyTo(node: RenderNode, strong: Boolean) {
+        node.setRenderEffect(if (strong) strongEffect else subtleEffect)
     }
 }
 
@@ -423,7 +661,11 @@ private class LiveGlassRenderer(
 private class RuntimeGlassEffect33 private constructor(
     private val shader: RuntimeShader,
 ) {
-    val renderEffect: RenderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+    private val renderEffect: RenderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+
+    fun applyTo(node: RenderNode) {
+        node.setRenderEffect(renderEffect)
+    }
 
     fun update(
         bufferWidth: Float,
@@ -442,6 +684,8 @@ private class RuntimeGlassEffect33 private constructor(
         strength: Float,
         tint: Color,
         darkMode: Boolean,
+        motionAmount: Float,
+        sampleQuality: Float,
     ) {
         shader.setFloatUniform("bufferSize", bufferWidth, bufferHeight)
         shader.setFloatUniform("glassOrigin", glassOriginX, glassOriginY)
@@ -453,6 +697,8 @@ private class RuntimeGlassEffect33 private constructor(
         shader.setFloatUniform("pressed", pressed.coerceIn(0f, 1f))
         shader.setFloatUniform("strength", strength.coerceIn(0.65f, 2.2f))
         shader.setFloatUniform("darkMode", if (darkMode) 1f else 0f)
+        shader.setFloatUniform("motionAmount", motionAmount.coerceIn(0f, 1f))
+        shader.setFloatUniform("sampleQuality", sampleQuality.coerceIn(0f, 1f))
         shader.setFloatUniform("tintColor", tint.red, tint.green, tint.blue, tint.alpha)
     }
 
@@ -460,173 +706,8 @@ private class RuntimeGlassEffect33 private constructor(
         fun createOrNull(): RuntimeGlassEffect33? = try {
             RuntimeGlassEffect33(RuntimeShader(LIVE_GLASS_SHADER))
         } catch (error: Throwable) {
-            Log.e("SaveDropLiveGlass", "Could not create AGSL live glass shader", error)
+            Log.e(TAG, "Could not create AGSL live glass shader", error)
             null
         }
     }
-}
-
-private const val LIVE_GLASS_SHADER = """
-    uniform shader content;
-    uniform float2 bufferSize;
-    uniform float2 glassOrigin;
-    uniform float2 glassSize;
-    uniform float cornerRadius;
-    uniform float2 touch;
-    uniform float2 tilt;
-    uniform float time;
-    uniform float pressed;
-    uniform float strength;
-    uniform float darkMode;
-    uniform float4 tintColor;
-
-    float sdRoundRect(float2 p, float2 halfSize, float radius) {
-        float2 q = abs(p) - halfSize + radius;
-        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-    }
-
-    float2 surfaceNormal(float2 p, float2 halfSize, float radius) {
-        float e = 1.2;
-        float dx = sdRoundRect(p + float2(e, 0.0), halfSize, radius)
-                 - sdRoundRect(p - float2(e, 0.0), halfSize, radius);
-        float dy = sdRoundRect(p + float2(0.0, e), halfSize, radius)
-                 - sdRoundRect(p - float2(0.0, e), halfSize, radius);
-        float2 n = float2(dx, dy);
-        return n / max(length(n), 0.0001);
-    }
-
-    half4 softSample(float2 p, float blur) {
-        float2 x = float2(blur, 0.0);
-        float2 y = float2(0.0, blur);
-        float2 d = float2(blur * 0.7071, blur * 0.7071);
-        half4 result = content.eval(p) * 4.0;
-        result += content.eval(p + x);
-        result += content.eval(p - x);
-        result += content.eval(p + y);
-        result += content.eval(p - y);
-        result += content.eval(p + d);
-        result += content.eval(p - d);
-        result += content.eval(p + float2(d.x, -d.y));
-        result += content.eval(p + float2(-d.x, d.y));
-        return result / 12.0;
-    }
-
-    half4 main(float2 fragCoord) {
-        float2 center = glassOrigin + glassSize * 0.5;
-        float2 p = fragCoord - center;
-        float2 halfSize = max(glassSize * 0.5 - float2(1.0), float2(2.0));
-        float radius = min(cornerRadius, min(halfSize.x, halfSize.y));
-
-        float signedDistance = sdRoundRect(p, halfSize, radius);
-        float depth = max(-signedDistance, 0.0);
-        float edgeWidth = min(42.0, glassSize.y * 0.42);
-        float edge = 1.0 - smoothstep(0.0, edgeWidth, depth);
-        float meniscus = smoothstep(0.0, 4.0, depth)
-                       * (1.0 - smoothstep(4.0, 24.0, depth));
-        float2 normal = surfaceNormal(p, halfSize, radius);
-
-        float2 normalized = p / max(halfSize, float2(1.0));
-        float radial = clamp(length(normalized), 0.0, 1.5);
-        float lens = pow(clamp(1.0 - radial * radial, 0.0, 1.0), 0.62);
-
-        // Real magnification of the live pixels behind the bar.
-        float lensScale = 1.0 - (0.060 + pressed * 0.012) * lens * strength;
-        float2 samplePoint = center + p * lensScale;
-
-        // Strong rounded-edge refraction. It intentionally pulls pixels from
-        // the overscan outside the bar, so text/cards visibly bend while scrolling.
-        float bend = (18.0 + edge * 30.0 + meniscus * 12.0) * edge * strength;
-        samplePoint -= normal * bend;
-
-        // Live parallax from device movement.
-        samplePoint += tilt * (9.0 + edge * 14.0) * strength;
-
-        float2 localUv = (fragCoord - glassOrigin) / max(glassSize, float2(1.0));
-        float2 touchUv = (touch - glassOrigin) / max(glassSize, float2(1.0));
-        float touchDistance = distance(localUv, touchUv);
-        float touchField = exp(-touchDistance * touchDistance * 20.0) * pressed;
-        float wave = sin(touchDistance * 42.0 - time * 13.0)
-                   * exp(-touchDistance * 7.2) * pressed;
-        float2 touchDirection = localUv - touchUv;
-        touchDirection /= max(length(touchDirection), 0.0001);
-        samplePoint += touchDirection * (touchField * 13.0 + wave * 8.0) * strength;
-
-        // Subtle liquid motion only changes sampling coordinates; it never
-        // paints a replacement gradient.
-        float flowX = sin(localUv.y * 9.0 + time * 0.72)
-                    * cos(localUv.x * 5.0 - time * 0.41);
-        float flowY = cos(localUv.x * 8.0 - time * 0.61)
-                    * sin(localUv.y * 6.0 + time * 0.36);
-        samplePoint += float2(flowX, flowY) * (0.75 + edge * 1.2) * strength;
-
-        samplePoint = clamp(samplePoint, float2(2.0), bufferSize - float2(2.0));
-        float blur = 1.15 + edge * 2.0;
-        half4 base = softSample(samplePoint, blur);
-
-        float dispersion = (1.0 + edge * 2.0) * strength;
-        half red = content.eval(clamp(samplePoint + normal * dispersion, float2(2.0), bufferSize - float2(2.0))).r;
-        half blue = content.eval(clamp(samplePoint - normal * dispersion, float2(2.0), bufferSize - float2(2.0))).b;
-        base.r = mix(base.r, red, half(edge * 0.30));
-        base.b = mix(base.b, blue, half(edge * 0.27));
-
-        float luminance = float(base.r) * 0.2126
-                        + float(base.g) * 0.7152
-                        + float(base.b) * 0.0722;
-
-        float2 light = normalize(float2(-0.58 + tilt.x * 0.72, -0.82 + tilt.y * 0.72));
-        float facing = max(0.0, dot(-normal, light));
-        float opposite = max(0.0, dot(normal, light));
-        float fresnel = pow(edge, 1.45);
-        float specular = pow(facing, 20.0) * fresnel;
-        float caustic = pow(facing, 4.0) * meniscus;
-        float innerShade = pow(opposite, 4.5) * edge;
-
-        half3 color = base.rgb;
-        float tintAmount = clamp(tintColor.a, 0.0, 0.085);
-        color = mix(color, half3(tintColor.rgb), half(tintAmount));
-        color += half3(specular * 0.30 + caustic * 0.085);
-        color += half3(0.72, 0.88, 1.0) * half(touchField * 0.075);
-        color -= half3(innerShade * 0.035);
-
-        float darkLift = darkMode * (1.0 - luminance) * 0.035;
-        color += half3(darkLift);
-        color = clamp(color, half3(0.0), half3(1.0));
-        return half4(color, 1.0);
-    }
-"""
-
-@Composable
-private fun rememberLiveTiltState(): State<Offset> {
-    val context = LocalContext.current
-    val tilt = remember { mutableStateOf(Offset.Zero) }
-
-    DisposableEffect(context) {
-        val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val gravity = manager.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-
-        val listener = object : SensorEventListener {
-            private var x = 0f
-            private var y = 0f
-
-            override fun onSensorChanged(event: SensorEvent) {
-                val alpha = 0.115f
-                val nextX = (-event.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-                val nextY = (event.values[1] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-                x += (nextX - x) * alpha
-                y += (nextY - y) * alpha
-                tilt.value = Offset(x, y)
-            }
-
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-
-        if (gravity != null) {
-            manager.registerListener(listener, gravity, SensorManager.SENSOR_DELAY_GAME)
-        }
-
-        onDispose { manager.unregisterListener(listener) }
-    }
-
-    return tilt
 }

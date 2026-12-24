@@ -4,64 +4,105 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.angel.savedrop.data.AppUiState
-import com.angel.savedrop.data.HistoryStore
+import com.angel.savedrop.data.DefaultSaveDropRepository
+import com.angel.savedrop.data.FileNameSanitizer
 import com.angel.savedrop.data.MediaType
-import com.angel.savedrop.data.NativeDownloader
 import com.angel.savedrop.data.RecentVideo
+import com.angel.savedrop.data.SaveDropRepository
 import com.angel.savedrop.data.ThemeMode
-import com.angel.savedrop.data.TikWmApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class SaveDropViewModel(application: Application) : AndroidViewModel(application) {
-    private val api = TikWmApi()
-    private val historyStore = HistoryStore(application)
-    private val downloader = NativeDownloader(application)
+class SaveDropViewModel internal constructor(
+    application: Application,
+    private val repository: SaveDropRepository,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(
+        application = application,
+        repository = DefaultSaveDropRepository(application),
+    )
 
     private val _uiState = MutableStateFlow(
         AppUiState(
-            history = historyStore.loadHistory(),
-            themeMode = historyStore.loadThemeMode(),
+            history = repository.loadHistory(),
+            themeMode = repository.loadThemeMode(),
         ),
     )
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
+    private var analysisJob: Job? = null
+    private var downloadJob: Job? = null
+    private var analysisGeneration = 0L
+    private var downloadGeneration = 0L
+
     fun updateUrl(value: String) {
+        val normalizedInput = value.take(MAX_URL_LENGTH)
+        if (normalizedInput != _uiState.value.url && analysisJob?.isActive == true) {
+            analysisGeneration++
+            analysisJob?.cancel()
+        }
         _uiState.update { state ->
-            state.copy(url = value, error = if (state.error.isNotBlank()) "" else state.error)
+            state.copy(
+                url = normalizedInput,
+                isLoading = false,
+                video = if (normalizedInput == state.url) state.video else null,
+                error = "",
+                notice = "",
+                lastDownloadedFile = if (normalizedInput == state.url) state.lastDownloadedFile else null,
+            )
         }
     }
 
     fun pasteUrl(value: String) {
+        analysisGeneration++
+        analysisJob?.cancel()
         _uiState.update {
             it.copy(
-                url = value,
+                url = value.trim().take(MAX_URL_LENGTH),
+                isLoading = false,
+                video = null,
                 error = "",
                 notice = "Enlace pegado. Ya puedes analizarlo.",
+                lastDownloadedFile = null,
             )
         }
     }
 
     fun clearUrl() {
+        cancelActiveWork()
         _uiState.update {
-            it.copy(url = "", video = null, error = "", notice = "", lastDownloadedFile = null)
+            it.copy(
+                url = "",
+                isLoading = false,
+                video = null,
+                downloading = null,
+                downloadProgress = null,
+                error = "",
+                notice = "",
+                lastDownloadedFile = null,
+            )
         }
     }
 
     fun analyzeVideo() {
-        if (_uiState.value.isLoading) return
+        if (_uiState.value.isLoading || _uiState.value.downloading != null) return
 
         val normalizedUrl = try {
-            api.normalizeTikTokUrl(_uiState.value.url)
+            repository.normalizeTikTokUrl(_uiState.value.url)
         } catch (error: IllegalArgumentException) {
             _uiState.update { it.copy(error = error.message.orEmpty(), notice = "") }
             return
         }
 
+        val requestGeneration = ++analysisGeneration
+        analysisJob?.cancel()
         _uiState.update {
             it.copy(
                 url = normalizedUrl,
@@ -73,10 +114,13 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
-        viewModelScope.launch {
+        analysisJob = viewModelScope.launch {
             try {
-                val video = api.fetchVideo(normalizedUrl)
-                val history = historyStore.saveVideo(video)
+                val video = repository.fetchVideo(normalizedUrl)
+                currentCoroutineContext().ensureActive()
+                if (requestGeneration != analysisGeneration || _uiState.value.url != normalizedUrl) return@launch
+                val history = repository.saveVideo(video)
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -86,12 +130,20 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             } catch (error: CancellationException) {
+                if (requestGeneration == analysisGeneration) {
+                    _uiState.update { state ->
+                        if (state.url == normalizedUrl) state.copy(isLoading = false) else state
+                    }
+                }
                 throw error
             } catch (error: Throwable) {
+                if (requestGeneration != analysisGeneration || _uiState.value.url != normalizedUrl) return@launch
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = error.message ?: "No se pudo conectar con el servicio de descarga.",
+                        error = error.userFacingMessage(
+                            fallback = "No se pudo conectar con el servicio de descarga.",
+                        ),
                         notice = "",
                     )
                 }
@@ -101,7 +153,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
     fun download(mediaType: MediaType) {
         val video = _uiState.value.video ?: return
-        if (_uiState.value.downloading != null) return
+        if (_uiState.value.downloading != null || _uiState.value.isLoading) return
 
         val remoteUrl = when (mediaType) {
             MediaType.VIDEO -> video.videoUrl
@@ -112,6 +164,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
+        val requestGeneration = ++downloadGeneration
+        downloadJob?.cancel()
         _uiState.update {
             it.copy(
                 downloading = mediaType,
@@ -122,13 +176,21 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
-        viewModelScope.launch {
+        downloadJob = viewModelScope.launch {
             try {
                 val suffix = if (mediaType == MediaType.VIDEO) "video" else "audio"
-                val baseName = "savedrop-${sanitize(video.id)}-$suffix"
-                val file = downloader.download(remoteUrl, baseName, mediaType) { progress ->
-                    _uiState.update { it.copy(downloadProgress = progress) }
+                val baseName = "savedrop-${FileNameSanitizer.sanitize(video.id)}-$suffix"
+                val file = repository.download(remoteUrl, baseName, mediaType) { progress ->
+                    _uiState.update { state ->
+                        if (requestGeneration == downloadGeneration && state.downloading == mediaType) {
+                            state.copy(downloadProgress = progress)
+                        } else {
+                            state
+                        }
+                    }
                 }
+
+                if (requestGeneration != downloadGeneration) return@launch
                 _uiState.update {
                     it.copy(
                         downloading = null,
@@ -138,13 +200,23 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             } catch (error: CancellationException) {
+                if (requestGeneration == downloadGeneration) {
+                    _uiState.update {
+                        it.copy(
+                            downloading = null,
+                            downloadProgress = null,
+                            notice = "",
+                        )
+                    }
+                }
                 throw error
             } catch (error: Throwable) {
+                if (requestGeneration != downloadGeneration) return@launch
                 _uiState.update {
                     it.copy(
                         downloading = null,
                         downloadProgress = null,
-                        error = error.message ?: "No se pudo guardar el archivo.",
+                        error = error.userFacingMessage("No se pudo guardar el archivo."),
                         notice = "",
                     )
                 }
@@ -153,9 +225,16 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectRecent(item: RecentVideo) {
+        if (_uiState.value.downloading != null) {
+            showError("Espera a que termine la descarga antes de cambiar de video.")
+            return
+        }
+        analysisGeneration++
+        analysisJob?.cancel()
         _uiState.update {
             it.copy(
                 url = item.sourceUrl,
+                isLoading = false,
                 video = null,
                 error = "",
                 notice = "Enlace recuperado del historial. Presiona “Analizar video”.",
@@ -165,22 +244,13 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearHistory() {
-        historyStore.clearHistory()
+        repository.clearHistory()
         _uiState.update { it.copy(history = emptyList(), notice = "Historial local eliminado.") }
     }
 
     fun setThemeMode(mode: ThemeMode) {
-        historyStore.saveThemeMode(mode)
+        repository.saveThemeMode(mode)
         _uiState.update { it.copy(themeMode = mode) }
-    }
-
-    /** Kept for compatibility with older UI code; it now toggles only light/dark. */
-    fun cycleTheme() {
-        val next = when (_uiState.value.themeMode) {
-            ThemeMode.DARK -> ThemeMode.LIGHT
-            ThemeMode.LIGHT, ThemeMode.SYSTEM -> ThemeMode.DARK
-        }
-        setThemeMode(next)
     }
 
     fun showError(message: String) {
@@ -191,7 +261,23 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(error = "", notice = message) }
     }
 
-    private fun sanitize(value: String): String {
-        return value.replace(Regex("[^a-zA-Z0-9_-]"), "").take(64).ifBlank { "media" }
+    private fun cancelActiveWork() {
+        analysisGeneration++
+        downloadGeneration++
+        analysisJob?.cancel()
+        downloadJob?.cancel()
+        analysisJob = null
+        downloadJob = null
+    }
+
+    private fun Throwable.userFacingMessage(fallback: String): String {
+        return message
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && it.length <= 240 }
+            ?: fallback
+    }
+
+    private companion object {
+        const val MAX_URL_LENGTH = 2_048
     }
 }

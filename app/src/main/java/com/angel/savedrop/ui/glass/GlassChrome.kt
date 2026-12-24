@@ -1,13 +1,10 @@
-package com.angel.savedrop.ui
+package com.angel.savedrop.ui.glass
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,13 +23,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,158 +49,50 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
-import com.angel.savedrop.ui.glass.LiveBackdropController
-import com.angel.savedrop.ui.glass.LiveBackdropGlassSurface
-import kotlin.math.cos
-import kotlin.math.sin
-
-/**
- * A calm, content-first backdrop. It is intentionally made of broad fields of
- * color rather than dark noise: glass needs meaningful pixels behind it to
- * reveal refraction, but the content must remain the visual priority.
- */
-@Composable
-internal fun AppleInspiredBackdrop() {
-    val transition = rememberInfiniteTransition(label = "ambientBackdrop")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(24_000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "ambientPhase",
-    )
-
-    val background = MaterialTheme.colorScheme.background
-    val isDark = background.luminance() < 0.25f
-    val colorSpec = tween<Color>(620, easing = FastOutSlowInEasing)
-    val baseTop by animateColorAsState(
-        if (isDark) Color(0xFF0A1A2A) else Color(0xFFF8FBFF),
-        colorSpec,
-        label = "backdropTop",
-    )
-    val baseMiddle by animateColorAsState(
-        if (isDark) Color(0xFF10283D) else Color(0xFFF1F6FC),
-        colorSpec,
-        label = "backdropMiddle",
-    )
-    val baseBottom by animateColorAsState(
-        if (isDark) Color(0xFF0A111B) else Color(0xFFF7F7FB),
-        colorSpec,
-        label = "backdropBottom",
-    )
-    val blueGlow by animateColorAsState(
-        if (isDark) Color(0xFF2697FF).copy(alpha = 0.48f) else Color(0xFF8DCDFF).copy(alpha = 0.55f),
-        colorSpec,
-        label = "blueGlow",
-    )
-    val cyanGlow by animateColorAsState(
-        if (isDark) Color(0xFF52E8EE).copy(alpha = 0.27f) else Color(0xFFB7F4F1).copy(alpha = 0.64f),
-        colorSpec,
-        label = "cyanGlow",
-    )
-    val violetGlow by animateColorAsState(
-        if (isDark) Color(0xFF817AFF).copy(alpha = 0.22f) else Color(0xFFD9D2FF).copy(alpha = 0.52f),
-        colorSpec,
-        label = "violetGlow",
-    )
-
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(
-            brush = Brush.verticalGradient(listOf(baseTop, baseMiddle, baseBottom)),
-        )
-
-        val angle = phase * 6.28318f
-        val radius = size.minDimension
-
-        val blueCenter = Offset(
-            x = size.width * (0.12f + sin(angle) * 0.055f),
-            y = size.height * (0.08f + cos(angle * 0.72f) * 0.025f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(blueGlow, Color.Transparent),
-                center = blueCenter,
-                radius = radius * 0.73f,
-            ),
-            center = blueCenter,
-            radius = radius * 0.73f,
-        )
-
-        val cyanCenter = Offset(
-            x = size.width * (0.92f + cos(angle * 0.83f) * 0.045f),
-            y = size.height * (0.27f + sin(angle * 0.61f) * 0.04f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(cyanGlow, Color.Transparent),
-                center = cyanCenter,
-                radius = radius * 0.62f,
-            ),
-            center = cyanCenter,
-            radius = radius * 0.62f,
-        )
-
-        val violetCenter = Offset(
-            x = size.width * (0.24f + cos(angle * 0.46f) * 0.055f),
-            y = size.height * 0.78f,
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(violetGlow, Color.Transparent),
-                center = violetCenter,
-                radius = radius * 0.72f,
-            ),
-            center = violetCenter,
-            radius = radius * 0.72f,
-        )
-    }
-}
+import com.angel.savedrop.performance.VisualCapabilities
 
 @Composable
-internal fun GlassTopBar(
+fun GlassTopBar(
     backdropController: LiveBackdropController,
+    capabilities: VisualCapabilities,
     isDark: Boolean,
     onThemeClick: () -> Unit,
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val duration = if (capabilities.motionEnabled) 360 else 0
     val contentColor by animateColorAsState(
         targetValue = if (isDark) Color(0xFFF7FAFF) else Color(0xFF121316),
-        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        animationSpec = tween(duration, easing = FastOutSlowInEasing),
         label = "topBarContent",
     )
     val secondaryColor by animateColorAsState(
         targetValue = if (isDark) Color(0xFFC3CDD9) else Color(0xFF62666D),
-        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        animationSpec = tween(duration, easing = FastOutSlowInEasing),
         label = "topBarSecondary",
     )
 
     LiveBackdropGlassSurface(
         controller = backdropController,
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .widthIn(max = 760.dp)
-            .fillMaxWidth(),
+        capabilities = capabilities,
+        modifier = modifier,
         cornerRadius = 25.dp,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
         tint = if (isDark) Color(0xFFCFE6FF).copy(alpha = 0.050f) else Color.White.copy(alpha = 0.032f),
-        strength = 1.48f,
-        elevation = 7.dp,
+        strength = 1.42f,
+        elevation = 8.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -219,7 +105,6 @@ internal fun GlassTopBar(
                     .size(38.dp)
                     .clip(RoundedCornerShape(12.dp)),
             )
-
             Spacer(Modifier.width(11.dp))
 
             Column(modifier = Modifier.weight(1f)) {
@@ -239,12 +124,20 @@ internal fun GlassTopBar(
                 )
             }
 
-            ChromeIconButton(onClick = onThemeClick, contentColor = contentColor) {
+            ChromeIconButton(
+                onClick = onThemeClick,
+                contentColor = contentColor,
+                motionEnabled = capabilities.motionEnabled,
+            ) {
                 AnimatedContent(
                     targetState = isDark,
                     transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.78f)) togetherWith
-                            (fadeOut(tween(160)) + scaleOut(targetScale = 0.78f))
+                        if (capabilities.motionEnabled) {
+                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.78f)) togetherWith
+                                (fadeOut(tween(160)) + scaleOut(targetScale = 0.78f))
+                        } else {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        }
                     },
                     label = "themeIcon",
                 ) { dark ->
@@ -256,7 +149,11 @@ internal fun GlassTopBar(
                 }
             }
 
-            ChromeIconButton(onClick = onShareClick, contentColor = contentColor) {
+            ChromeIconButton(
+                onClick = onShareClick,
+                contentColor = contentColor,
+                motionEnabled = capabilities.motionEnabled,
+            ) {
                 Icon(
                     Icons.Rounded.Share,
                     contentDescription = "Compartir SaveDrop",
@@ -268,8 +165,9 @@ internal fun GlassTopBar(
 }
 
 @Composable
-internal fun GlassBottomDock(
+fun GlassBottomDock(
     backdropController: LiveBackdropController,
+    capabilities: VisualCapabilities,
     state: AppUiState,
     onPaste: () -> Unit,
     onAnalyze: () -> Unit,
@@ -282,27 +180,32 @@ internal fun GlassBottomDock(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.25f
     val contentColor by animateColorAsState(
         targetValue = if (isDark) Color(0xFFF8FAFF) else Color(0xFF15171A),
-        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        animationSpec = tween(
+            durationMillis = if (capabilities.motionEnabled) 360 else 0,
+            easing = FastOutSlowInEasing,
+        ),
         label = "dockContent",
     )
 
     LiveBackdropGlassSurface(
         controller = backdropController,
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .widthIn(max = 620.dp)
-            .fillMaxWidth(),
+        capabilities = capabilities,
+        modifier = modifier,
         cornerRadius = 29.dp,
         contentPadding = PaddingValues(6.dp),
         tint = if (isDark) Color(0xFFCFE5FF).copy(alpha = 0.052f) else Color.White.copy(alpha = 0.034f),
-        strength = 1.55f,
-        elevation = 8.dp,
+        strength = 1.50f,
+        elevation = 9.dp,
     ) {
         AnimatedContent(
             targetState = mode,
             transitionSpec = {
-                (fadeIn(tween(280, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.985f)) togetherWith
-                    (fadeOut(tween(190, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 1.01f))
+                if (capabilities.motionEnabled) {
+                    (fadeIn(tween(280, easing = FastOutSlowInEasing)) + scaleIn(initialScale = 0.985f)) togetherWith
+                        (fadeOut(tween(190, easing = FastOutSlowInEasing)) + scaleOut(targetScale = 1.01f))
+                } else {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                }
             },
             label = "dockMorph",
         ) { current ->
@@ -315,16 +218,18 @@ internal fun GlassBottomDock(
                     DockIconAction(
                         icon = Icons.Rounded.ContentPaste,
                         contentDescription = "Pegar enlace",
-                        enabled = !state.isLoading,
+                        enabled = !state.isLoading && state.downloading == null,
                         contentColor = contentColor,
+                        motionEnabled = capabilities.motionEnabled,
                         onClick = onPaste,
                     )
                     DockPrimaryAction(
                         modifier = Modifier.weight(1f),
                         title = if (state.isLoading) "Analizando" else "Analizar enlace",
                         icon = Icons.Rounded.Search,
-                        enabled = !state.isLoading,
+                        enabled = !state.isLoading && state.downloading == null,
                         loading = state.isLoading,
+                        motionEnabled = capabilities.motionEnabled,
                         onClick = onAnalyze,
                     )
                 }
@@ -337,7 +242,9 @@ internal fun GlassBottomDock(
                     DockIconAction(
                         icon = Icons.Rounded.Add,
                         contentDescription = "Nuevo enlace",
+                        enabled = state.downloading == null,
                         contentColor = contentColor,
+                        motionEnabled = capabilities.motionEnabled,
                         onClick = onNewSearch,
                     )
                     DockPrimaryAction(
@@ -346,6 +253,7 @@ internal fun GlassBottomDock(
                         icon = Icons.Rounded.Download,
                         enabled = state.downloading == null && state.video?.videoUrl?.isNotBlank() == true,
                         loading = state.downloading == MediaType.VIDEO,
+                        motionEnabled = capabilities.motionEnabled,
                         onClick = onDownloadVideo,
                     )
                     DockIconAction(
@@ -354,9 +262,12 @@ internal fun GlassBottomDock(
                         enabled = state.downloading == null && state.video?.audioUrl?.isNotBlank() == true,
                         loading = state.downloading == MediaType.AUDIO,
                         contentColor = contentColor,
+                        motionEnabled = capabilities.motionEnabled,
                         onClick = onDownloadAudio,
                     )
                 }
+
+                else -> Unit
             }
         }
     }
@@ -368,30 +279,30 @@ private enum class DockMode { SEARCH, DOWNLOAD }
 private fun ChromeIconButton(
     onClick: () -> Unit,
     contentColor: Color,
+    motionEnabled: Boolean,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+        animationSpec = if (motionEnabled) spring(dampingRatio = 0.84f, stiffness = 360f) else snap(),
         label = "chromePress",
     )
 
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(CircleShape)
-            .background(
-                contentColor.copy(alpha = if (pressed) 0.10f else 0.045f),
-            )
+            .background(contentColor.copy(alpha = if (pressed) 0.10f else 0.045f))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -406,6 +317,7 @@ private fun DockIconAction(
     contentDescription: String,
     onClick: () -> Unit,
     contentColor: Color,
+    motionEnabled: Boolean,
     enabled: Boolean = true,
     loading: Boolean = false,
 ) {
@@ -413,7 +325,7 @@ private fun DockIconAction(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f),
+        animationSpec = if (motionEnabled) spring(dampingRatio = 0.84f, stiffness = 360f) else snap(),
         label = "dockIconPress",
     )
 
@@ -431,6 +343,7 @@ private fun DockIconAction(
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -457,6 +370,7 @@ private fun DockPrimaryAction(
     title: String,
     icon: ImageVector,
     onClick: () -> Unit,
+    motionEnabled: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
@@ -465,7 +379,7 @@ private fun DockPrimaryAction(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f),
+        animationSpec = if (motionEnabled) spring(dampingRatio = 0.84f, stiffness = 340f) else snap(),
         label = "dockPrimaryPress",
     )
 
@@ -483,6 +397,7 @@ private fun DockPrimaryAction(
                 enabled = enabled,
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
             )
             .padding(horizontal = 18.dp),

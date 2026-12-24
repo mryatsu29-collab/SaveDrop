@@ -54,14 +54,10 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD7),
 )
 
-/**
- * The semantic palette animates instead of switching in one frame. This keeps
- * the light/dark change calm and avoids the flash that made controls appear to
- * need a second tap.
- */
 @Composable
 fun SaveDropTheme(
     mode: ThemeMode,
+    motionEnabled: Boolean,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (mode) {
@@ -70,12 +66,18 @@ fun SaveDropTheme(
         ThemeMode.LIGHT -> false
     }
     val target = if (darkTheme) DarkColors else LightColors
-    val spec = tween<Color>(durationMillis = 440, easing = FastOutSlowInEasing)
+    val spec = tween<Color>(
+        durationMillis = if (motionEnabled) 420 else 0,
+        easing = FastOutSlowInEasing,
+    )
 
     val primary by animateColorAsState(target.primary, spec, label = "themePrimary")
     val onPrimary by animateColorAsState(target.onPrimary, spec, label = "themeOnPrimary")
     val primaryContainer by animateColorAsState(target.primaryContainer, spec, label = "themePrimaryContainer")
     val onPrimaryContainer by animateColorAsState(target.onPrimaryContainer, spec, label = "themeOnPrimaryContainer")
+    val secondary by animateColorAsState(target.secondary, spec, label = "themeSecondary")
+    val onSecondary by animateColorAsState(target.onSecondary, spec, label = "themeOnSecondary")
+    val tertiary by animateColorAsState(target.tertiary, spec, label = "themeTertiary")
     val background by animateColorAsState(target.background, spec, label = "themeBackground")
     val onBackground by animateColorAsState(target.onBackground, spec, label = "themeOnBackground")
     val surface by animateColorAsState(target.surface, spec, label = "themeSurface")
@@ -92,6 +94,9 @@ fun SaveDropTheme(
         onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = onSecondary,
+        tertiary = tertiary,
         background = background,
         onBackground = onBackground,
         surface = surface,

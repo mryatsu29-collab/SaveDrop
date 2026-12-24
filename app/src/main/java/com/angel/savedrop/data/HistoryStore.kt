@@ -4,8 +4,11 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-class HistoryStore(context: Context) {
-    private val preferences = context.getSharedPreferences("savedrop_preferences", Context.MODE_PRIVATE)
+internal class HistoryStore(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences(
+        PREFERENCES_NAME,
+        Context.MODE_PRIVATE,
+    )
 
     fun loadHistory(): List<RecentVideo> {
         return runCatching {
@@ -13,18 +16,25 @@ class HistoryStore(context: Context) {
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
+                    val sourceUrl = runCatching {
+                        TikTokUrlNormalizer.normalize(item.optString("sourceUrl"))
+                    }.getOrNull() ?: continue
+
                     add(
                         RecentVideo(
-                            id = item.optString("id"),
-                            sourceUrl = item.optString("sourceUrl"),
-                            title = item.optString("title").ifBlank { "Video de TikTok" },
-                            coverUrl = item.optString("coverUrl"),
-                            authorName = item.optString("authorName").ifBlank { "TikTok" },
-                            savedAt = item.optLong("savedAt", 0),
+                            id = item.optString("id").trim().ifBlank { "recent-$index" },
+                            sourceUrl = sourceUrl,
+                            title = item.optString("title").trim().ifBlank { "Video de TikTok" },
+                            coverUrl = NetworkSupport.normalizeHttpsUrl(item.optString("coverUrl")),
+                            authorName = item.optString("authorName").trim().ifBlank { "TikTok" },
+                            savedAt = item.optLong("savedAt", 0L).coerceAtLeast(0L),
                         ),
                     )
                 }
-            }.take(5)
+            }
+                .distinctBy(RecentVideo::sourceUrl)
+                .sortedByDescending(RecentVideo::savedAt)
+                .take(MAX_HISTORY_ITEMS)
         }.getOrDefault(emptyList())
     }
 
@@ -38,10 +48,11 @@ class HistoryStore(context: Context) {
             savedAt = System.currentTimeMillis(),
         )
 
-        val updated = listOf(newItem) + loadHistory().filterNot { it.sourceUrl == newItem.sourceUrl }
-        val limited = updated.take(5)
-        writeHistory(limited)
-        return limited
+        val updated = (listOf(newItem) + loadHistory())
+            .distinctBy(RecentVideo::sourceUrl)
+            .take(MAX_HISTORY_ITEMS)
+        writeHistory(updated)
+        return updated
     }
 
     fun clearHistory() {
@@ -50,7 +61,10 @@ class HistoryStore(context: Context) {
 
     fun loadThemeMode(): ThemeMode {
         return runCatching {
-            ThemeMode.valueOf(preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
+            ThemeMode.valueOf(
+                preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name)
+                    ?: ThemeMode.SYSTEM.name,
+            )
         }.getOrDefault(ThemeMode.SYSTEM)
     }
 
@@ -76,7 +90,9 @@ class HistoryStore(context: Context) {
     }
 
     private companion object {
+        const val PREFERENCES_NAME = "savedrop_preferences"
         const val KEY_HISTORY = "recent_videos"
         const val KEY_THEME = "theme_mode"
+        const val MAX_HISTORY_ITEMS = 5
     }
 }
