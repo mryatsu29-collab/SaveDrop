@@ -19,6 +19,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.angel.savedrop.ui.SaveDropApp
+import com.angel.savedrop.ui.extractSharedText
 import com.angel.savedrop.ui.SaveDropViewModel
 import com.angel.savedrop.ui.theme.SaveDropTheme
 import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
@@ -107,13 +108,7 @@ class MainActivity : ComponentActivity() {
         val mimeType = incoming.type
         if (mimeType != null && !mimeType.startsWith("text/", ignoreCase = true)) return
 
-        val sharedText = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-            ?: incoming.clipData
-                ?.takeIf { it.itemCount > 0 }
-                ?.getItemAt(0)
-                ?.coerceToText(this)
-                ?.toString()
-            ?: incoming.dataString
+        val sharedText = extractSharedText(this, incoming)
 
         if (!sharedText.isNullOrBlank()) {
             saveDropViewModel.handleSharedText(sharedText)

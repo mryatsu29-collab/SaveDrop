@@ -12,8 +12,8 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "2.2.1"
+        versionCode = 19
+        versionName = "2.3.0"
 
         vectorDrawables {
             useSupportLibrary = true

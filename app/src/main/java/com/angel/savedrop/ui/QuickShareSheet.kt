@@ -1,0 +1,521 @@
+package com.angel.savedrop.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Launch
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.angel.savedrop.R
+import com.angel.savedrop.data.AppUiState
+import com.angel.savedrop.data.MediaType
+import com.angel.savedrop.data.SourcePlatform
+import com.angel.savedrop.data.VideoData
+import com.angel.savedrop.ui.components.RemoteImage
+import com.angel.savedrop.ui.theme.MotionFast
+import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.smoothPress
+import kotlinx.coroutines.delay
+
+private enum class QuickShareStage {
+    LOADING,
+    READY,
+    DOWNLOADING,
+    ERROR,
+}
+
+/** Compact, solid-color bottom sheet used when SaveDrop is selected from another app's Share menu. */
+@Composable
+fun QuickShareSheet(
+    state: AppUiState,
+    viewModel: SaveDropViewModel,
+    onDismiss: () -> Unit,
+    onOpenFullApp: () -> Unit,
+) {
+    val context = LocalContext.current
+    var panelVisible by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    var pendingPermissionDownload by remember { mutableStateOf(false) }
+
+    fun dismissSmoothly() {
+        if (closing) return
+        closing = true
+        panelVisible = false
+    }
+
+    LaunchedEffect(Unit) { panelVisible = true }
+    LaunchedEffect(closing) {
+        if (closing) {
+            delay(MotionMedium.toLong())
+            onDismiss()
+        }
+    }
+    LaunchedEffect(state.downloading, state.error, state.video) {
+        if (state.downloading != null && state.error.isBlank() && state.video != null) {
+            delay(900)
+            dismissSmoothly()
+        }
+    }
+
+    BackHandler(onBack = ::dismissSmoothly)
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        if (pendingPermissionDownload) viewModel.download(MediaType.VIDEO)
+        pendingPermissionDownload = false
+    }
+
+    val requestDownload = {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+
+        if (needsPermission) {
+            pendingPermissionDownload = true
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.download(MediaType.VIDEO)
+        }
+    }
+
+    val stage = when {
+        state.error.isNotBlank() -> QuickShareStage.ERROR
+        state.downloading != null -> QuickShareStage.DOWNLOADING
+        state.video != null -> QuickShareStage.READY
+        else -> QuickShareStage.LOADING
+    }
+
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (panelVisible) 0.28f else 0f,
+        animationSpec = tween(MotionMedium),
+        label = "quickShareScrim",
+    )
+
+    val outsideInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = scrimAlpha))
+            .clickable(
+                interactionSource = outsideInteraction,
+                indication = null,
+                onClick = ::dismissSmoothly,
+            )
+            .statusBarsPadding(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        AnimatedVisibility(
+            visible = panelVisible,
+            enter = slideInVertically(
+                initialOffsetY = { it / 2 },
+                animationSpec = tween(MotionMedium),
+            ) + fadeIn(animationSpec = tween(MotionFast)),
+            exit = slideOutVertically(
+                targetOffsetY = { it / 2 },
+                animationSpec = tween(MotionMedium),
+            ) + fadeOut(animationSpec = tween(MotionFast)),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+                    .clickable(
+                        interactionSource = panelInteraction,
+                        indication = null,
+                        onClick = {},
+                    ),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 12.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                            .align(Alignment.CenterHorizontally),
+                    )
+                    Spacer(Modifier.height(14.dp))
+
+                    QuickShareHeader(onClose = ::dismissSmoothly)
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(Modifier.height(18.dp))
+
+                    AnimatedContent(
+                        targetState = stage,
+                        transitionSpec = {
+                            (fadeIn(tween(MotionMedium)) + slideInVertically { it / 10 }) togetherWith
+                                (fadeOut(tween(MotionFast)) + slideOutVertically { -it / 10 })
+                        },
+                        label = "quickShareContent",
+                    ) { currentStage ->
+                        when (currentStage) {
+                            QuickShareStage.LOADING -> QuickShareLoading()
+                            QuickShareStage.READY -> QuickShareReady(
+                                video = requireNotNull(state.video),
+                                onDownload = requestDownload,
+                                onOpenFullApp = onOpenFullApp,
+                            )
+                            QuickShareStage.DOWNLOADING -> QuickShareDownloading(state.downloadProgress)
+                            QuickShareStage.ERROR -> QuickShareError(
+                                message = state.error,
+                                onOpenFullApp = onOpenFullApp,
+                                onClose = ::dismissSmoothly,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickShareHeader(onClose: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(R.mipmap.ic_launcher),
+            contentDescription = null,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(13.dp)),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Guardar con SaveDrop",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Sin salir de la aplicación actual",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Rounded.Close, contentDescription = "Cerrar")
+        }
+    }
+}
+
+@Composable
+private fun QuickShareLoading() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(38.dp),
+            strokeWidth = 3.dp,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Preparando el video…",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Obteniendo la mejor calidad disponible.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(18.dp))
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun QuickShareReady(
+    video: VideoData,
+    onDownload: () -> Unit,
+    onOpenFullApp: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (video.coverUrl.isNotBlank()) {
+                    RemoteImage(
+                        url = video.coverUrl,
+                        contentDescription = "Vista previa del video",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Movie,
+                        contentDescription = null,
+                        modifier = Modifier.size(34.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                PlatformBadge(video.platform)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = video.title.ifBlank { "Video listo para descargar" },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = "@${video.author.uniqueId.ifBlank { video.author.nickname }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        val interactionSource = remember { MutableInteractionSource() }
+        Button(
+            onClick = onDownload,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .smoothPress(interactionSource),
+            interactionSource = interactionSource,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Icon(Icons.Rounded.Download, contentDescription = null)
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = "Descargar video",
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        TextButton(
+            onClick = onOpenFullApp,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Launch,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text("Abrir la app completa")
+        }
+    }
+}
+
+@Composable
+private fun PlatformBadge(platform: SourcePlatform) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = CircleShape,
+    ) {
+        Text(
+            text = platform.displayName,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun QuickShareDownloading(progress: Int?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            modifier = Modifier.size(58.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "Descarga iniciada",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Continuará en segundo plano.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        if (progress != null) {
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape),
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickShareError(
+    message: String,
+    onOpenFullApp: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Surface(
+            modifier = Modifier.size(58.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "No se pudo preparar el video",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(18.dp))
+        Button(
+            onClick = onOpenFullApp,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text("Abrir SaveDrop")
+        }
+        TextButton(onClick = onClose) {
+            Text("Cerrar")
+        }
+    }
+}
