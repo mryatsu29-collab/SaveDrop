@@ -1,5 +1,10 @@
 ![SaveDrop para Android 10 o posterior. Versión 5.1.2. TikTok, X y YouTube.](docs/savedrop.png)
 
+<p align="center">
+  <a href="https://github.com/mryatsu29-collab/SaveDrop/releases/download/v5.1.2/SaveDrop-5.1.2.apk"><img src="docs/descargar-apk.svg" width="304" alt="Descargar APK de SaveDrop 5.1.2 para Android" /></a><br />
+  Android 10 o posterior · 206 MB · <a href="https://github.com/mryatsu29-collab/SaveDrop/releases/tag/v5.1.2">Notas de la versión</a> · <a href="https://github.com/mryatsu29-collab/SaveDrop/releases/download/v5.1.2/SHA256SUMS.txt">SHA-256</a>
+</p>
+
 <p align="center"><a href="README.en.md">English</a> &nbsp; · &nbsp; <a href="#abrir-el-proyecto">Compilar</a> &nbsp; · &nbsp; <a href="CHANGELOG.md">Versiones</a> &nbsp; · &nbsp; <a href="CONTRIBUTING.md">Colaborar</a> &nbsp; · &nbsp; <a href="LICENSE">GPLv3</a></p>
 
 Comparte un enlace desde Android, elige el formato y reproduce el video desde tu historial. SaveDrop reúne tus descargas de **TikTok, X y YouTube** en una app nativa hecha con Kotlin y Jetpack Compose.

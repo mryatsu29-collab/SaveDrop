@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 304 52" width="304" height="52" role="img" aria-labelledby="title">
+  <title id="title">Descargar APK de SaveDrop 5.1.2</title>
+  <defs>
+    <linearGradient id="blue" x2="1" y2=".3">
+      <stop stop-color="#081c32"/><stop offset="1" stop-color="#083953"/>
+    </linearGradient>
+    <linearGradient id="aqua">
+      <stop stop-color="#4debd4"/><stop offset="1" stop-color="#36c0fa"/>
+    </linearGradient>
+  </defs>
+  <rect x=".75" y=".75" width="302.5" height="50.5" rx="14" fill="url(#blue)" stroke="url(#aqua)" stroke-width="1.5"/>
+  <path d="M30 15v15m-7-7 7 7 7-7m-17 8v3q0 3 3 3h14q3 0 3-3v-3" fill="none" stroke="#55f2df" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="DejaVu Sans, sans-serif" font-weight="bold" text-anchor="middle">
+    <text x="128" y="31.5" fill="#f6ffff" font-size="17">Descargar APK</text>
+    <rect x="211" y="11" width="80" height="30" rx="9" fill="url(#aqua)"/>
+    <text x="251" y="31" font-size="15" fill="#071d35">v5.1.2</text>
+  </g>
+</svg>
