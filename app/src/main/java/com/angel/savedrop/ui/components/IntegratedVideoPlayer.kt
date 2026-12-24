@@ -1,13 +1,18 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.angel.savedrop.ui.components
 
 import android.graphics.Color as AndroidColor
-import android.view.ViewGroup
+import android.view.LayoutInflater
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -32,6 +37,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
@@ -42,23 +49,20 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,10 +70,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +84,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -90,6 +97,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -103,10 +111,15 @@ import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.performance.DevicePerformance
 import com.angel.savedrop.ui.compactNumber
+import com.angel.savedrop.ui.theme.BackdropBlurDefaults
+import com.angel.savedrop.ui.theme.LocalBackdropBlurState
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionEasingStandard
+import com.angel.savedrop.ui.theme.backdropBlur
+import com.angel.savedrop.ui.theme.backdropBlurSource
 import com.angel.savedrop.ui.theme.motionDuration
+import com.angel.savedrop.ui.theme.rememberAppBackdropBlurState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -114,12 +127,25 @@ private val PlayerChrome = Color(0xFF172033)
 private val PlayerStage = Color(0xFF0A0F18)
 private val PlayerMutedText = Color(0xFFC7D0DE)
 
+private enum class PlayerTransportState {
+    LOADING,
+    PLAYING,
+    PAUSED,
+    ENDED,
+    ERROR,
+    DISABLED,
+}
+
 @Composable
 internal fun IntegratedVideoPlayer(
     video: VideoData,
     modifier: Modifier = Modifier,
+    initialPositionMs: Long = 0L,
+    onPositionChanged: (Long) -> Unit = {},
 ) {
     var activated by rememberSaveable(video.id) { mutableStateOf(false) }
+    val fastDuration = motionDuration(MotionFast)
+    val mediumDuration = motionDuration(MotionMedium)
 
     Column(modifier = modifier.background(PlayerStage)) {
         Box(
@@ -127,18 +153,52 @@ internal fun IntegratedVideoPlayer(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            if (activated && video.videoUrl.isNotBlank()) {
-                ActiveVideoPlayer(
-                    video = video,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                VideoPoster(
-                    video = video,
-                    enabled = video.videoUrl.isNotBlank(),
-                    onPlay = { activated = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
+            AnimatedContent(
+                targetState = activated && video.videoUrl.isNotBlank(),
+                transitionSpec = {
+                    (fadeIn(
+                        tween(
+                            mediumDuration,
+                            easing = MotionEasingStandard,
+                        ),
+                    ) + scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = tween(
+                            mediumDuration,
+                            easing = MotionEasingStandard,
+                        ),
+                    )) togetherWith
+                        (fadeOut(
+                            tween(
+                                fastDuration,
+                                easing = MotionEasingStandard,
+                            ),
+                        ) + scaleOut(
+                            targetScale = 1.01f,
+                            animationSpec = tween(
+                                fastDuration,
+                                easing = MotionEasingStandard,
+                            ),
+                        ))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "integratedPlayerEntry",
+            ) { active ->
+                if (active) {
+                    ActiveVideoPlayer(
+                        video = video,
+                        modifier = Modifier.fillMaxSize(),
+                        initialPositionMs = initialPositionMs,
+                        onPositionChanged = onPositionChanged,
+                    )
+                } else {
+                    VideoPoster(
+                        video = video,
+                        enabled = video.videoUrl.isNotBlank(),
+                        onPlay = { activated = true },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
 
@@ -153,89 +213,106 @@ private fun VideoPoster(
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .semantics { role = Role.Button }
-            .clickable(enabled = enabled, onClick = onPlay),
-    ) {
-        if (video.coverUrl.isNotBlank()) {
-            RemoteImage(
-                url = video.coverUrl,
-                contentDescription = "Portada del video de ${video.author.nickname}",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.logo_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(112.dp),
-                )
-            }
-        }
+    val backdropBlurState = rememberAppBackdropBlurState()
+    val posterInteraction = remember { MutableInteractionSource() }
 
-        Surface(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(14.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+    CompositionLocalProvider(LocalBackdropBlurState provides backdropBlurState) {
+        Box(
+            modifier = modifier
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .semantics { role = Role.Button }
+                .clickable(
+                    interactionSource = posterInteraction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onPlay,
+                ),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .backdropBlurSource(backdropBlurState, key = "video-poster"),
             ) {
-                Icon(
-                    Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(17.dp),
-                )
+                if (video.coverUrl.isNotBlank()) {
+                    RemoteImage(
+                        url = video.coverUrl,
+                        contentDescription = "Portada del video de ${video.author.nickname}",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.logo_mark),
+                            contentDescription = null,
+                            modifier = Modifier.size(112.dp),
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        "Vista previa integrada",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            PlayerTransportButton(
+                state = if (enabled) PlayerTransportState.PAUSED else PlayerTransportState.DISABLED,
+                onClick = onPlay,
+                modifier = Modifier.align(Alignment.Center),
+                size = 68.dp,
+                iconSize = 40.dp,
+            )
+
+            val promptShape = RoundedCornerShape(12.dp)
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(14.dp)
+                    .backdropBlur(
+                        shape = promptShape,
+                        style = BackdropBlurDefaults.media(tintAlpha = 0.58f),
+                        blurRadius = 16.dp,
+                    ),
+                shape = promptShape,
+                color = Color.Transparent,
+            ) {
                 Text(
-                    "Vista previa integrada",
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    text = if (enabled) {
+                        "Toca para reproducir sin salir de la app"
+                    } else {
+                        "Este video no incluye una URL reproducible"
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-        }
-
-        Surface(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(68.dp),
-            shape = CircleShape,
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-            shadowElevation = 4.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = if (enabled) "Reproducir dentro de SaveDrop" else "Vista previa no disponible",
-                    tint = Color.White,
-                    modifier = Modifier.size(40.dp),
-                )
-            }
-        }
-
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(14.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = PlayerChrome,
-        ) {
-            Text(
-                text = if (enabled) "Toca para reproducir sin salir de la app" else "Este video no incluye una URL reproducible",
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium,
-            )
         }
     }
 }
@@ -244,6 +321,8 @@ private fun VideoPoster(
 private fun ActiveVideoPlayer(
     video: VideoData,
     modifier: Modifier = Modifier,
+    initialPositionMs: Long,
+    onPositionChanged: (Long) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -268,7 +347,7 @@ private fun ActiveVideoPlayer(
         }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(httpDataSourceFactory)
+            .setDataSourceFactory(DefaultDataSource.Factory(context, httpDataSourceFactory))
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
@@ -289,6 +368,7 @@ private fun ActiveVideoPlayer(
             .apply {
                 setMediaItem(MediaItem.fromUri(video.videoUrl))
                 setHandleAudioBecomingNoisy(true)
+                if (initialPositionMs > 0L) seekTo(initialPositionMs)
                 playWhenReady = true
                 prepare()
             }
@@ -302,6 +382,7 @@ private fun ActiveVideoPlayer(
     var controlsLocked by remember(player) { mutableStateOf(false) }
     var interactionToken by remember(player) { mutableIntStateOf(0) }
     var fullscreen by rememberSaveable(video.id) { mutableStateOf(false) }
+    val latestPositionCallback by rememberUpdatedState(onPositionChanged)
 
     val showControls: () -> Unit = {
         controlsVisible = true
@@ -330,6 +411,7 @@ private fun ActiveVideoPlayer(
         player.addListener(listener)
 
         onDispose {
+            latestPositionCallback(player.currentPosition.coerceAtLeast(0L))
             player.removeListener(listener)
             player.release()
         }
@@ -468,15 +550,33 @@ private fun PlayerCanvas(
 ) {
     val controlsAreVisible = controlsVisible || !isPlaying || error != null || playbackState == Player.STATE_BUFFERING
     val interactionSource = remember { MutableInteractionSource() }
+    val backdropBlurState = rememberAppBackdropBlurState()
+    val mediaBlurStyle = remember { BackdropBlurDefaults.media() }
+    val contrastScrim = remember {
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.56f),
+            0.24f to Color.Transparent,
+            0.68f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.64f),
+        )
+    }
+    val transportState = when {
+        error != null -> PlayerTransportState.ERROR
+        playbackState == Player.STATE_BUFFERING -> PlayerTransportState.LOADING
+        playbackState == Player.STATE_ENDED -> PlayerTransportState.ENDED
+        isPlaying -> PlayerTransportState.PLAYING
+        else -> PlayerTransportState.PAUSED
+    }
 
-    Box(modifier = modifier.background(PlayerStage)) {
-        AndroidView(
-            factory = { viewContext ->
-                PlayerView(viewContext).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
+    CompositionLocalProvider(LocalBackdropBlurState provides backdropBlurState) {
+        Box(modifier = modifier.background(PlayerStage)) {
+            AndroidView(
+                factory = { viewContext ->
+                    (LayoutInflater.from(viewContext).inflate(
+                        R.layout.view_texture_player,
+                        FrameLayout(viewContext),
+                        false,
+                    ) as PlayerView).apply {
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShutterBackgroundColor(AndroidColor.BLACK)
@@ -484,7 +584,9 @@ private fun PlayerCanvas(
                     this.player = player
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .backdropBlurSource(backdropBlurState, key = "video-frame"),
             onReset = { it.player = null },
             onRelease = { it.player = null },
             update = { view -> if (view.player !== player) view.player = player },
@@ -507,11 +609,25 @@ private fun PlayerCanvas(
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
+                // Contrast protection follows the controls and never alters the video itself.
+                // It avoids white-on-white controls on bright frames without adding a light veil
+                // over dark frames.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(contrastScrim),
+                )
+
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(PlayerChrome)
+                        .backdropBlur(
+                            shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                            blurRadius = 18.dp,
+                            style = mediaBlurStyle,
+                            liveContent = true,
+                        )
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -541,55 +657,49 @@ private fun PlayerCanvas(
                     }
                     IconButton(onClick = onToggleMute) {
                         Icon(
-                            if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                             contentDescription = if (isMuted) "Activar sonido" else "Silenciar",
                             tint = Color.White,
                         )
                     }
                 }
 
-                if (playbackState == Player.STATE_BUFFERING && error == null) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                } else if (error == null && !isPlaying) {
-                    FilledIconButton(
+                if (error == null) {
+                    PlayerTransportButton(
+                        state = transportState,
                         onClick = onTogglePlayback,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(66.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                    ) {
-                        Icon(
-                            Icons.Rounded.PlayArrow,
-                            contentDescription = "Reproducir",
-                            modifier = Modifier.size(38.dp),
-                        )
-                    }
+                        modifier = Modifier.align(Alignment.Center),
+                        size = 66.dp,
+                        iconSize = 38.dp,
+                        liveContent = true,
+                    )
                 }
 
                 if (error != null) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(24.dp),
+                            .padding(24.dp)
+                            .backdropBlur(
+                                shape = RoundedCornerShape(18.dp),
+                                blurRadius = 18.dp,
+                                style = mediaBlurStyle,
+                                liveContent = true,
+                            ),
                         shape = RoundedCornerShape(18.dp),
-                        color = PlayerChrome,
+                        color = Color.Transparent,
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(30.dp),
+                            PlayerTransportButton(
+                                state = PlayerTransportState.ERROR,
+                                onClick = onRetry,
+                                size = 58.dp,
+                                iconSize = 30.dp,
+                                liveContent = true,
                             )
                             Text(
                                 "No se pudo cargar la vista previa",
@@ -615,6 +725,7 @@ private fun PlayerCanvas(
                         player = player,
                         fallbackDurationMs = fallbackDurationMs,
                         isPlaying = isPlaying,
+                        playbackState = playbackState,
                         isMuted = isMuted,
                         inFullscreen = inFullscreen,
                         onTogglePlayback = onTogglePlayback,
@@ -631,6 +742,126 @@ private fun PlayerCanvas(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun PlayerTransportButton(
+    state: PlayerTransportState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 66.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 36.dp,
+    liveContent: Boolean = false,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val duration = motionDuration(MotionFast)
+    val enabled = state != PlayerTransportState.LOADING &&
+        state != PlayerTransportState.DISABLED
+    val stateLabel = when (state) {
+        PlayerTransportState.LOADING -> "Cargando video"
+        PlayerTransportState.PLAYING -> "Pausar"
+        PlayerTransportState.PAUSED -> "Reproducir"
+        PlayerTransportState.ENDED -> "Reproducir de nuevo"
+        PlayerTransportState.ERROR -> "Reintentar reproducción"
+        PlayerTransportState.DISABLED -> "Reproducción no disponible"
+    }
+    val blurStyle = remember(state) {
+        BackdropBlurDefaults.media(
+            tintAlpha = if (state == PlayerTransportState.DISABLED) 0.68f else 0.54f,
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .backdropBlur(
+                shape = CircleShape,
+                interactionSource = interactionSource,
+                blurRadius = 18.dp,
+                style = blurStyle,
+                liveContent = liveContent,
+            )
+            .semantics {
+                role = Role.Button
+                stateDescription = stateLabel
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = state,
+            transitionSpec = {
+                (fadeIn(tween(duration, easing = MotionEasingStandard)) +
+                    scaleIn(
+                        initialScale = 0.88f,
+                        animationSpec = tween(duration, easing = MotionEasingStandard),
+                    )) togetherWith
+                    (fadeOut(tween(duration, easing = MotionEasingStandard)) +
+                        scaleOut(
+                            targetScale = 0.88f,
+                            animationSpec = tween(duration, easing = MotionEasingStandard),
+                        ))
+            },
+            label = "playerTransportState",
+        ) { currentState ->
+            when (currentState) {
+                PlayerTransportState.LOADING -> {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(iconSize * 0.72f),
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                    )
+                }
+                PlayerTransportState.PLAYING -> {
+                    Icon(
+                        Icons.Rounded.Pause,
+                        contentDescription = stateLabel,
+                        modifier = Modifier.size(iconSize),
+                        tint = Color.White,
+                    )
+                }
+                PlayerTransportState.PAUSED -> {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = stateLabel,
+                        modifier = Modifier.size(iconSize),
+                        tint = Color.White,
+                    )
+                }
+                PlayerTransportState.ENDED -> {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = stateLabel,
+                        modifier = Modifier.size(iconSize),
+                        tint = Color.White,
+                    )
+                }
+                PlayerTransportState.ERROR -> {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = stateLabel,
+                        modifier = Modifier.size(iconSize),
+                        tint = Color.White,
+                    )
+                }
+                PlayerTransportState.DISABLED -> {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = stateLabel,
+                        modifier = Modifier.size(iconSize),
+                        tint = Color.White.copy(alpha = 0.56f),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -638,6 +869,7 @@ private fun PlayerControls(
     player: ExoPlayer,
     fallbackDurationMs: Long,
     isPlaying: Boolean,
+    playbackState: Int,
     isMuted: Boolean,
     inFullscreen: Boolean,
     onTogglePlayback: () -> Unit,
@@ -647,10 +879,16 @@ private fun PlayerControls(
     onSeekingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val controlShape = RoundedCornerShape(20.dp)
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = PlayerChrome,
+        modifier = modifier.backdropBlur(
+            shape = controlShape,
+            blurRadius = 20.dp,
+            style = BackdropBlurDefaults.media(),
+            liveContent = true,
+        ),
+        shape = controlShape,
+        color = Color.Transparent,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -683,18 +921,18 @@ private fun PlayerControls(
                         tint = Color.White,
                     )
                 }
-                FilledIconButton(
+                PlayerTransportButton(
+                    state = when {
+                        playbackState == Player.STATE_BUFFERING -> PlayerTransportState.LOADING
+                        playbackState == Player.STATE_ENDED -> PlayerTransportState.ENDED
+                        isPlaying -> PlayerTransportState.PLAYING
+                        else -> PlayerTransportState.PAUSED
+                    },
                     onClick = onTogglePlayback,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Icon(
-                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pausar" else "Reproducir",
-                    )
-                }
+                    size = 48.dp,
+                    iconSize = 26.dp,
+                    liveContent = true,
+                )
                 IconButton(
                     onClick = {
                         val knownDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
@@ -712,7 +950,7 @@ private fun PlayerControls(
                 }
                 IconButton(onClick = onToggleMute) {
                     Icon(
-                        if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                        if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = if (isMuted) "Activar sonido" else "Silenciar",
                         tint = Color.White,
                     )

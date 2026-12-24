@@ -19,7 +19,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.angel.savedrop.performance.DevicePerformance
-import com.angel.savedrop.ui.SaveDropApp
+import com.angel.savedrop.ui.SaveDropRoot
 import com.angel.savedrop.ui.extractSharedText
 import com.angel.savedrop.ui.SaveDropViewModel
 import com.angel.savedrop.ui.theme.SaveDropTheme
@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { }
                 }
 
-                SaveDropApp(
+                SaveDropRoot(
                     state = state,
                     viewModel = saveDropViewModel,
                 )
@@ -108,11 +108,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeSharedIntent(incoming: Intent?) {
-        if (incoming?.action != Intent.ACTION_SEND) return
-        val mimeType = incoming.type
-        if (mimeType != null && !mimeType.startsWith("text/", ignoreCase = true)) return
+        if (incoming?.action != Intent.ACTION_SEND &&
+            incoming?.action != Intent.ACTION_SEND_MULTIPLE
+        ) {
+            return
+        }
 
-        val sharedText = extractSharedText(this, incoming)
+        val sharedText = extractSharedText(incoming)
 
         if (!sharedText.isNullOrBlank()) {
             saveDropViewModel.handleSharedText(sharedText)
@@ -123,6 +125,10 @@ class MainActivity : ComponentActivity() {
         // Evita procesar el mismo enlace otra vez al recrear la Activity.
         incoming.action = Intent.ACTION_MAIN
         incoming.removeExtra(Intent.EXTRA_TEXT)
+        incoming.removeExtra(Intent.EXTRA_HTML_TEXT)
+        incoming.removeExtra(Intent.EXTRA_SUBJECT)
+        incoming.clipData = null
+        incoming.data = null
         setIntent(incoming)
     }
 

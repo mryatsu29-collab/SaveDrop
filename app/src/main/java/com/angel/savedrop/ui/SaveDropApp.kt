@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -72,10 +71,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -94,17 +92,13 @@ import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.DownloadWorkContract
 import com.angel.savedrop.data.MediaType
-import com.angel.savedrop.data.RecentVideo
-import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.ContentSurface
 import com.angel.savedrop.ui.components.Footer
 import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
-import com.angel.savedrop.ui.components.RecentSection
 import com.angel.savedrop.ui.components.ResultSection
-import com.angel.savedrop.ui.theme.CanvasDark
-import com.angel.savedrop.ui.theme.CanvasLight
+import com.angel.savedrop.ui.theme.backdropBlur
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionSlow
@@ -115,7 +109,6 @@ import com.angel.savedrop.ui.theme.motionDuration
 import com.angel.savedrop.ui.theme.smoothPress
 import com.angel.savedrop.ui.theme.smoothSpring
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,16 +119,10 @@ fun SaveDropApp(
     val context = LocalContext.current
     val fastDuration = motionDuration(MotionFast)
     val mediumDuration = motionDuration(MotionMedium)
-    val themeCoverDuration = motionDuration(THEME_COVER_MS)
-    val themeRevealDuration = motionDuration(THEME_REVEAL_MS)
     val resultScrollDelay = motionDuration(280)
     val themeIconSpring = smoothSpring<Float>(dampingRatio = 0.94f, stiffness = 500f)
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
-    val themeTransitionScope = rememberCoroutineScope()
-    val themeOverlayAlpha = remember { Animatable(0f) }
-    var themeOverlayColor by remember { mutableStateOf(if (isDark) CanvasDark else CanvasLight) }
-    var isThemeTransitionRunning by remember { mutableStateOf(false) }
 
     val themeIconRotation by animateFloatAsState(
         targetValue = if (isDark) 180f else 0f,
@@ -181,52 +168,7 @@ fun SaveDropApp(
     val onDownloadAudio = remember(requestBackgroundDownload) {
         { requestBackgroundDownload(MediaType.AUDIO) }
     }
-    val onSelectRecent = remember(viewModel) { { item: RecentVideo -> viewModel.selectRecent(item) } }
-    val onClearHistory = remember(viewModel) { { viewModel.clearHistory() } }
-    val onToggleTheme = remember(
-        viewModel,
-        isDark,
-        themeTransitionScope,
-        themeCoverDuration,
-        themeRevealDuration,
-    ) {
-        {
-            if (!isThemeTransitionRunning) {
-                val targetMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
-                themeOverlayColor = if (targetMode == ThemeMode.DARK) CanvasDark else CanvasLight
-
-                themeTransitionScope.launch {
-                    isThemeTransitionRunning = true
-
-                    // A single full-window wash covers the complete old interface. It is rendered
-                    // as one GPU layer, so cards, text, buttons and the player never animate at
-                    // different speeds.
-                    themeOverlayAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = themeCoverDuration,
-                            easing = MotionEasingStandard,
-                        ),
-                    )
-
-                    // The palette swaps only while the wash is fully opaque. After Compose commits
-                    // that frame, the new interface is revealed as one synchronized surface.
-                    viewModel.setThemeMode(targetMode)
-                    withFrameNanos { }
-
-                    themeOverlayAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = themeRevealDuration,
-                            easing = MotionEasingEmphasized,
-                        ),
-                    )
-
-                    isThemeTransitionRunning = false
-                }
-            }
-        }
-    }
+    val onToggleTheme = remember(viewModel) { { viewModel.cycleTheme() } }
     val onShareApp = remember(context) {
         {
             shareText(
@@ -266,6 +208,11 @@ fun SaveDropApp(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
             TopAppBar(
+                modifier = Modifier.backdropBlur(
+                    shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                    blurRadius = 18.dp,
+                    showBorder = false,
+                ),
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -293,7 +240,6 @@ fun SaveDropApp(
                 actions = {
                     FilledTonalIconButton(
                         onClick = onToggleTheme,
-                        enabled = !isThemeTransitionRunning,
                     ) {
                         Box(
                             modifier = Modifier.graphicsLayer {
@@ -331,8 +277,8 @@ fun SaveDropApp(
                     Spacer(Modifier.width(8.dp))
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = Color.Transparent,
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                     actionIconContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
@@ -354,7 +300,7 @@ fun SaveDropApp(
                     start = 16.dp,
                     end = 16.dp,
                     top = 24.dp,
-                    bottom = 36.dp,
+                    bottom = 126.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -397,30 +343,12 @@ fun SaveDropApp(
                     }
                 }
 
-                if (state.history.isNotEmpty()) {
-                    item(key = "history", contentType = "history") {
-                        SmoothAppear(appearanceKey = "history") {
-                            RecentSection(
-                                history = state.history,
-                                onSelect = onSelectRecent,
-                                onClear = onClearHistory,
-                            )
-                        }
-                    }
-                }
-
                 item(key = "privacy", contentType = "static") { PrivacyNote() }
                 item(key = "footer", contentType = "static") { Footer() }
             }
         }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = themeOverlayAlpha.value }
-                .background(themeOverlayColor),
-        )
     }
 }
 
@@ -787,5 +715,3 @@ private fun FeedbackMessage(error: String, notice: String) {
 }
 
 private const val RESULT_ITEM_BASE_INDEX = 2
-private const val THEME_COVER_MS = 165
-private const val THEME_REVEAL_MS = 285

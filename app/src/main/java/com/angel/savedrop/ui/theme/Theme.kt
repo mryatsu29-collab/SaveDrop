@@ -1,13 +1,19 @@
 package com.angel.savedrop.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.angel.savedrop.data.ThemeMode
 
@@ -58,7 +64,7 @@ private val DarkColors = darkColorScheme(
     surfaceVariant = SurfaceSoftDark,
     onSurfaceVariant = TextSecondaryDark,
     outline = BorderDark,
-    outlineVariant = Color(0xFF243040),
+    outlineVariant = Color(0xFF1F1F1F),
     error = Color(0xFFFFB4AB),
     errorContainer = Color(0xFF5F1D17),
     onErrorContainer = Color(0xFFFFDAD6),
@@ -90,11 +96,94 @@ fun SaveDropTheme(
     content: @Composable () -> Unit,
 ) {
     val darkTheme = isSaveDropDarkTheme(mode)
+    val target = if (darkTheme) DarkColors else LightColors
+    val motionRuntime = rememberMotionRuntime()
+    val themeProgress = animateFloatAsState(
+        targetValue = if (darkTheme) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = motionRuntime.duration(320),
+            easing = MotionEasingStandard,
+        ),
+        label = "themeProgress",
+    ).value
+    val animatedScheme = remember(target, themeProgress) {
+        interpolateScheme(
+            target = target,
+            progress = themeProgress,
+        )
+    }
 
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = SaveDropTypography,
-        shapes = SaveDropShapes,
-        content = content,
+    CompositionLocalProvider(LocalMotionRuntime provides motionRuntime) {
+        MaterialTheme(
+            colorScheme = animatedScheme,
+            typography = SaveDropTypography,
+            shapes = SaveDropShapes,
+            content = content,
+        )
+    }
+}
+
+/**
+ * A single animation clock drives the palette. The previous implementation kept more than
+ * twenty independent animation states alive and woke the theme host repeatedly per frame.
+ */
+private fun interpolateScheme(
+    target: ColorScheme,
+    progress: Float,
+): ColorScheme {
+    val amount = progress.coerceIn(0f, 1f)
+    return target.copy(
+        primary = lerp(LightColors.primary, DarkColors.primary, amount),
+        onPrimary = lerp(LightColors.onPrimary, DarkColors.onPrimary, amount),
+        primaryContainer = lerp(LightColors.primaryContainer, DarkColors.primaryContainer, amount),
+        onPrimaryContainer = lerp(
+            LightColors.onPrimaryContainer,
+            DarkColors.onPrimaryContainer,
+            amount,
+        ),
+        secondary = lerp(LightColors.secondary, DarkColors.secondary, amount),
+        onSecondary = lerp(LightColors.onSecondary, DarkColors.onSecondary, amount),
+        secondaryContainer = lerp(
+            LightColors.secondaryContainer,
+            DarkColors.secondaryContainer,
+            amount,
+        ),
+        onSecondaryContainer = lerp(
+            LightColors.onSecondaryContainer,
+            DarkColors.onSecondaryContainer,
+            amount,
+        ),
+        tertiary = lerp(LightColors.tertiary, DarkColors.tertiary, amount),
+        onTertiary = lerp(LightColors.onTertiary, DarkColors.onTertiary, amount),
+        tertiaryContainer = lerp(
+            LightColors.tertiaryContainer,
+            DarkColors.tertiaryContainer,
+            amount,
+        ),
+        onTertiaryContainer = lerp(
+            LightColors.onTertiaryContainer,
+            DarkColors.onTertiaryContainer,
+            amount,
+        ),
+        background = lerp(LightColors.background, DarkColors.background, amount),
+        onBackground = lerp(LightColors.onBackground, DarkColors.onBackground, amount),
+        surface = lerp(LightColors.surface, DarkColors.surface, amount),
+        onSurface = lerp(LightColors.onSurface, DarkColors.onSurface, amount),
+        surfaceVariant = lerp(LightColors.surfaceVariant, DarkColors.surfaceVariant, amount),
+        onSurfaceVariant = lerp(
+            LightColors.onSurfaceVariant,
+            DarkColors.onSurfaceVariant,
+            amount,
+        ),
+        outline = lerp(LightColors.outline, DarkColors.outline, amount),
+        outlineVariant = lerp(LightColors.outlineVariant, DarkColors.outlineVariant, amount),
+        error = lerp(LightColors.error, DarkColors.error, amount),
+        errorContainer = lerp(LightColors.errorContainer, DarkColors.errorContainer, amount),
+        onErrorContainer = lerp(
+            LightColors.onErrorContainer,
+            DarkColors.onErrorContainer,
+            amount,
+        ),
+        scrim = lerp(LightColors.scrim, DarkColors.scrim, amount),
     )
 }

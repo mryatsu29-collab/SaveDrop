@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
+import androidx.core.net.toUri
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -13,17 +14,20 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import androidx.work.workDataOf
 import com.angel.savedrop.data.AppUiState
+import com.angel.savedrop.data.DownloadHistoryRepository
 import com.angel.savedrop.data.DownloadWorkContract
 import com.angel.savedrop.data.DownloadedFile
+import com.angel.savedrop.data.HistoryQuery
 import com.angel.savedrop.data.HistoryStore
 import com.angel.savedrop.data.MediaDownloadWorker
 import com.angel.savedrop.data.MediaType
-import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.SocialVideoApi
 import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.performance.DevicePerformance
+import com.angel.savedrop.performance.DeviceTier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,9 +37,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -44,16 +50,23 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private val performance = DevicePerformance.initialize(application)
     private val api = SocialVideoApi()
     private val historyStore = HistoryStore(application)
+    private val downloadHistory = DownloadHistoryRepository.get(application)
     private val workManager by lazy(LazyThreadSafetyMode.NONE) { WorkManager.getInstance(application) }
 
     private var analysisJob: Job? = null
+    private var historyBootstrapJob: Job? = null
+    private var historyLoadJob: Job? = null
+    private var historySearchJob: Job? = null
+    private var historyAvailabilityJob: Job? = null
     private var analysisGeneration = 0L
+    private var historyGeneration = 0L
 
     private var downloadsLiveData: LiveData<List<WorkInfo>>? = null
     private var downloadsObserver: Observer<List<WorkInfo>>? = null
-    private val previousWorkStates = mutableMapOf<UUID, WorkInfo.State>()
+    private val completionObservers =
+        mutableMapOf<UUID, Pair<LiveData<WorkInfo?>, Observer<WorkInfo?>>>()
+    private val handledFinishedWorkIds = LinkedHashSet<UUID>()
     private val locallyQueuedKeys = mutableMapOf<String, UUID>()
-    private val sessionEnqueuedWorkIds = mutableSetOf<UUID>()
 
     private val _uiState = MutableStateFlow(
         AppUiState(themeMode = historyStore.loadThemeMode()),
@@ -62,15 +75,41 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
     private val _activeDownloads = MutableStateFlow<Map<String, Int?>>(emptyMap())
     val activeDownloads: StateFlow<Map<String, Int?>> = _activeDownloads.asStateFlow()
+    private val _historyState = MutableStateFlow(HistoryUiState())
+    val historyState: StateFlow<HistoryUiState> = _historyState.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            val storedHistory = historyStore.loadHistory()
-            if (storedHistory.isNotEmpty()) {
-                _uiState.update { state ->
-                    if (state.history.isEmpty()) state.copy(history = storedHistory) else state
+        historyBootstrapJob = viewModelScope.launch {
+            val initialized = runCatching {
+                withContext(Dispatchers.IO) { downloadHistory.initialize() }
+            }.isSuccess
+            if (!initialized) {
+                _historyState.update {
+                    it.copy(
+                        initialLoading = false,
+                        refreshing = false,
+                        error = "No se pudo abrir el historial local.",
+                    )
                 }
+                return@launch
             }
+
+            // Paint the first database page before doing the optional MediaStore migration.
+            launchHistoryLoad(reset = true, showInitialLoading = true)?.join()
+            delay(if (performance.isLowRam) 700L else 420L)
+
+            val importedExistingMedia = runCatching {
+                withContext(Dispatchers.IO) {
+                    downloadHistory.importExistingSaveDropMediaIfNeeded()
+                }
+            }.getOrDefault(false)
+            if (importedExistingMedia) {
+                launchHistoryLoad(reset = true)?.join()
+            }
+
+            // A bounded stale check avoids opening every file during application startup.
+            delay(if (performance.isLowRam) 900L else 520L)
+            refreshOneStaleAvailabilityBatch()
         }
         viewModelScope.launch {
             // Keep first-frame work off the startup critical path on mid-range devices.
@@ -133,6 +172,16 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         startAnalysis(normalizedUrl, "Reintentando el análisis…")
     }
 
+    fun analyzeSourceUrl(value: String) {
+        val normalizedUrl = try {
+            api.normalizeUrl(value)
+        } catch (error: IllegalArgumentException) {
+            showError(error.message.orEmpty())
+            return
+        }
+        startAnalysis(normalizedUrl, "Recuperando el video desde el historial…")
+    }
+
     fun clearUrl() {
         cancelAnalysis()
         _uiState.update {
@@ -178,14 +227,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 val video = fetchVideoReliably(normalizedUrl, generation)
                 if (generation != analysisGeneration) return@launch
 
-                val history = withContext(Dispatchers.IO) { historyStore.saveVideo(video) }
-                if (generation != analysisGeneration) return@launch
-
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         video = video,
-                        history = history,
                         error = "",
                         notice = if (video.audioUrl.isNotBlank()) {
                             "Video listo. Elige el formato que quieres guardar."
@@ -286,6 +331,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     DownloadWorkContract.KEY_MEDIA_TYPE to mediaType.name,
                     DownloadWorkContract.KEY_DOWNLOAD_KEY to downloadKey,
                     DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN to fromQuickShare,
+                    DownloadWorkContract.KEY_TITLE to video.title,
+                    DownloadWorkContract.KEY_AUTHOR_NAME to video.author.nickname,
+                    DownloadWorkContract.KEY_COVER_URL to video.coverUrl,
+                    DownloadWorkContract.KEY_DURATION_MS to video.durationSeconds.coerceAtLeast(0) * 1_000L,
                 ),
             )
             .setConstraints(
@@ -300,7 +349,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             .build()
 
         locallyQueuedKeys[downloadKey] = request.id
-        sessionEnqueuedWorkIds += request.id
+        observeWorkCompletion(request.id)
         val optimisticDownloads = _activeDownloads.value + (downloadKey to null)
         _activeDownloads.value = optimisticDownloads
         _uiState.update {
@@ -320,23 +369,303 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
-    fun selectRecent(item: RecentVideo) {
-        cancelAnalysis()
-        _uiState.update {
-            it.copy(
-                url = item.sourceUrl,
-                isLoading = false,
-                video = null,
-                error = "",
-                notice = "Enlace recuperado del historial. Presiona “Analizar video”.",
-                lastDownloadedFile = null,
-            )
+    fun clearHistory() {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { downloadHistory.clearHistory() }
+            }.onSuccess {
+                showNotice("Historial local eliminado.")
+                reloadHistory()
+            }.onFailure {
+                showError("No se pudo limpiar el historial.")
+            }
         }
     }
 
-    fun clearHistory() {
-        _uiState.update { it.copy(history = emptyList(), notice = "Historial local eliminado.") }
-        viewModelScope.launch(Dispatchers.IO) { historyStore.clearHistory() }
+    fun removeHistoryRecords(ids: Collection<Long>) {
+        val recordIds = ids.distinct()
+        if (recordIds.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { downloadHistory.removeRecords(recordIds) }
+            }.onSuccess {
+                showNotice(
+                    if (recordIds.size == 1) "Registro eliminado del historial."
+                    else "${recordIds.size} registros eliminados del historial.",
+                )
+                reloadHistory()
+            }.onFailure {
+                showError("No se pudieron eliminar los registros seleccionados.")
+            }
+        }
+    }
+
+    fun deleteHistoryFiles(ids: Collection<Long>, removeRecords: Boolean) {
+        val recordIds = ids.distinct()
+        if (recordIds.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    downloadHistory.deleteFiles(recordIds, removeRecords)
+                }
+            }.onSuccess { result ->
+                val message = buildString {
+                    append("${result.deletedFiles} archivo")
+                    if (result.deletedFiles != 1) append("s")
+                    append(" eliminado")
+                    if (result.deletedFiles != 1) append("s")
+                    if (result.failedFiles > 0) {
+                        append("; ${result.failedFiles} no se pudieron eliminar")
+                    }
+                    append(".")
+                }
+                showNotice(message)
+                reloadHistory()
+            }.onFailure {
+                showError("No se pudieron eliminar los archivos seleccionados.")
+            }
+        }
+    }
+
+    /**
+     * Changes SQL-backed filters. Text changes are debounced, while chips and sort changes are
+     * applied immediately. The previous page remains visible until its replacement is ready.
+     */
+    fun updateHistoryQuery(query: HistoryQuery) {
+        val normalized = query.copy(text = query.text.take(MAX_HISTORY_SEARCH_LENGTH))
+        val previous = _historyState.value.query
+        if (previous == normalized) return
+
+        historySearchJob?.cancel()
+        historyLoadJob?.cancel()
+        historyGeneration++
+        _historyState.update { state ->
+            state.copy(
+                query = normalized,
+                initialLoading = state.records.isEmpty(),
+                refreshing = state.records.isNotEmpty(),
+                loadingMore = false,
+                error = "",
+            )
+        }
+
+        historySearchJob = viewModelScope.launch {
+            if (previous.text != normalized.text) delay(HISTORY_SEARCH_DEBOUNCE_MS)
+            launchHistoryLoad(reset = true)?.join()
+        }
+    }
+
+    fun loadMoreHistory() {
+        val state = _historyState.value
+        if (
+            state.initialLoading ||
+            state.refreshing ||
+            state.loadingMore ||
+            !state.canLoadMore
+        ) {
+            return
+        }
+        launchHistoryLoad(reset = false)
+    }
+
+    /** Reloads only the first page rather than materializing the complete history. */
+    fun reloadHistory() {
+        historySearchJob?.cancel()
+        launchHistoryLoad(reset = true)
+    }
+
+    fun refreshHistoryAvailability() {
+        if (_historyState.value.checkingFiles) return
+        historyAvailabilityJob?.cancel()
+        historyAvailabilityJob = viewModelScope.launch {
+            _historyState.update { it.copy(checkingFiles = true, error = "") }
+            val staleBefore = System.currentTimeMillis()
+            val batchSize = historyAvailabilityBatchSize()
+            var inspected = 0
+            var changed = 0
+            val outcome = runCatching {
+                withContext(Dispatchers.IO) {
+                    while (isActive) {
+                        val result = downloadHistory.refreshAvailabilityBatch(
+                            staleBefore = staleBefore,
+                            limit = batchSize,
+                            refreshMetadata = false,
+                        )
+                        inspected += result.inspected
+                        changed += result.changed
+                        if (result.inspected < batchSize) break
+                        yield()
+                    }
+                }
+            }
+            _historyState.update { it.copy(checkingFiles = false) }
+            outcome.onSuccess {
+                if (changed > 0) reloadHistory()
+                showNotice(
+                    when {
+                        inspected == 0 -> "El historial ya estaba actualizado."
+                        changed == 0 -> "Se comprobaron $inspected archivos."
+                        else -> "Se comprobaron $inspected archivos; $changed cambiaron."
+                    },
+                )
+            }.onFailure { error ->
+                if (error !is CancellationException) {
+                    _historyState.update {
+                        it.copy(error = "No se pudo comprobar la disponibilidad de los archivos.")
+                    }
+                }
+            }
+        }
+    }
+
+    fun savePlaybackPosition(recordId: Long, positionMs: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            downloadHistory.updatePlaybackPosition(recordId, positionMs)
+        }
+    }
+
+    fun relinkHistoryRecord(recordId: Long, uri: Uri) {
+        viewModelScope.launch {
+            val linked = runCatching {
+                withContext(Dispatchers.IO) {
+                    downloadHistory.relinkRecord(recordId, uri)
+                }
+            }.getOrDefault(false)
+            if (linked) {
+                showNotice("Archivo localizado y registro actualizado.")
+                reloadHistory()
+            } else {
+                showError("No se pudo abrir el archivo seleccionado.")
+            }
+        }
+    }
+
+    private fun launchHistoryLoad(
+        reset: Boolean,
+        showInitialLoading: Boolean = false,
+    ): Job? {
+        val snapshot = _historyState.value
+        if (
+            !reset &&
+            (
+                snapshot.initialLoading ||
+                    snapshot.refreshing ||
+                    snapshot.loadingMore ||
+                    !snapshot.canLoadMore
+                )
+        ) {
+            return null
+        }
+
+        if (reset) {
+            historyLoadJob?.cancel()
+        } else if (historyLoadJob?.isActive == true) {
+            return null
+        }
+
+        val generation = ++historyGeneration
+        val query = snapshot.query
+        val offset = if (reset) 0 else snapshot.records.size
+        _historyState.update { state ->
+            state.copy(
+                initialLoading = reset && (showInitialLoading || state.records.isEmpty()),
+                refreshing = reset && !showInitialLoading && state.records.isNotEmpty(),
+                loadingMore = !reset,
+                error = "",
+            )
+        }
+
+        val job = viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    downloadHistory.loadPage(
+                        query = query,
+                        offset = offset,
+                        limit = historyPageSize(),
+                        includeFilterOptions = reset,
+                    )
+                }
+            }
+            if (generation != historyGeneration || _historyState.value.query != query) {
+                return@launch
+            }
+
+            result.onSuccess { page ->
+                _historyState.update { state ->
+                    if (state.query != query) {
+                        state
+                    } else {
+                        val records = if (reset) {
+                            page.records
+                        } else {
+                            (state.records + page.records).distinctBy { it.id }
+                        }
+                        state.copy(
+                            records = records,
+                            allCount = page.allCount.takeIf { it >= 0 } ?: state.allCount,
+                            filteredCount = page.filteredCount.takeIf { it >= 0 }
+                                ?: state.filteredCount,
+                            formats = if (reset) page.formats else state.formats,
+                            resolutions = if (reset) page.resolutions else state.resolutions,
+                            initialLoading = false,
+                            refreshing = false,
+                            loadingMore = false,
+                            error = "",
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                if (error !is CancellationException) {
+                    _historyState.update { state ->
+                        if (state.query != query) {
+                            state
+                        } else {
+                            state.copy(
+                                initialLoading = false,
+                                refreshing = false,
+                                loadingMore = false,
+                                error = "No se pudo cargar el historial.",
+                            )
+                        }
+                    }
+                }
+            }
+            if (generation == historyGeneration) historyLoadJob = null
+        }
+        historyLoadJob = job
+        return job
+    }
+
+    private fun refreshOneStaleAvailabilityBatch() {
+        if (historyAvailabilityJob?.isActive == true) return
+        historyAvailabilityJob = viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    downloadHistory.refreshAvailabilityBatch(
+                        staleBefore = System.currentTimeMillis() - AVAILABILITY_STALE_AFTER_MS,
+                        limit = if (performance.isLowRam) 10 else 24,
+                        refreshMetadata = false,
+                    )
+                }
+            }.getOrNull()
+            if (result != null && result.changed > 0) reloadHistory()
+        }
+    }
+
+    private fun historyPageSize(): Int {
+        return when (performance.tier) {
+            DeviceTier.LOW -> 32
+            DeviceTier.BALANCED -> 56
+            DeviceTier.HIGH -> 72
+        }
+    }
+
+    private fun historyAvailabilityBatchSize(): Int {
+        return when (performance.tier) {
+            DeviceTier.LOW -> 24
+            DeviceTier.BALANCED -> 48
+            DeviceTier.HIGH -> 72
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -368,41 +697,32 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun observeAllDownloads() {
-        val liveData = workManager.getWorkInfosByTagLiveData(DownloadWorkContract.TAG)
+        val activeQuery = WorkQuery.Builder
+            .fromTags(listOf(DownloadWorkContract.TAG))
+            .addStates(
+                listOf(
+                    WorkInfo.State.ENQUEUED,
+                    WorkInfo.State.RUNNING,
+                    WorkInfo.State.BLOCKED,
+                ),
+            )
+            .build()
+        val liveData = workManager.getWorkInfosLiveData(activeQuery)
         val observer = Observer<List<WorkInfo>> { infos ->
             val activeDownloads = LinkedHashMap<String, Int?>()
 
             infos.forEach { info ->
-                if (!info.state.isActive()) return@forEach
                 val key = DownloadWorkContract.downloadKeyFrom(info.tags) ?: return@forEach
                 val rawProgress = info.progress.getInt(
                     DownloadWorkContract.KEY_PROGRESS,
                     DownloadWorkContract.UNKNOWN_PROGRESS,
                 )
                 activeDownloads[key] = rawProgress.takeIf { it in 0..100 }
-            }
-
-            infos.forEach { info ->
-                val previous = previousWorkStates[info.id]
-                val becameFinished = info.id in sessionEnqueuedWorkIds &&
-                    info.state.isFinishedState() &&
-                    previous?.isFinishedState() != true
-
-                if (becameFinished) handleFinishedWork(info, activeDownloads.size)
-
-                if (info.state.isActive()) {
-                    previousWorkStates[info.id] = info.state
-                } else {
-                    previousWorkStates.remove(info.id)
-                }
+                // Observe only the handful of active ids individually for their terminal event.
+                observeWorkCompletion(info.id)
             }
 
             if (locallyQueuedKeys.isNotEmpty()) {
-                val keyByWorkId = locallyQueuedKeys.entries.associate { (key, workId) -> workId to key }
-                infos.forEach { info ->
-                    val key = keyByWorkId[info.id] ?: return@forEach
-                    if (info.state.isFinishedState()) locallyQueuedKeys.remove(key)
-                }
                 locallyQueuedKeys.keys.forEach { key -> activeDownloads.putIfAbsent(key, null) }
             }
 
@@ -416,15 +736,46 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         liveData.observeForever(observer)
     }
 
+    private fun observeWorkCompletion(workId: UUID) {
+        if (
+            workId in completionObservers ||
+            workId in handledFinishedWorkIds
+        ) {
+            return
+        }
+        val liveData = workManager.getWorkInfoByIdLiveData(workId)
+        lateinit var observer: Observer<WorkInfo?>
+        observer = Observer { info ->
+            if (info == null || !info.state.isFinishedState()) return@Observer
+            if (handledFinishedWorkIds.add(info.id)) {
+                while (handledFinishedWorkIds.size > MAX_HANDLED_WORK_IDS) {
+                    val oldest = handledFinishedWorkIds.firstOrNull() ?: break
+                    handledFinishedWorkIds.remove(oldest)
+                }
+                locallyQueuedKeys.entries
+                    .firstOrNull { (_, queuedId) -> queuedId == info.id }
+                    ?.let { (key, _) -> locallyQueuedKeys.remove(key) }
+                _activeDownloads.update { active ->
+                    val key = DownloadWorkContract.downloadKeyFrom(info.tags)
+                    if (key == null) active else active - key
+                }
+                handleFinishedWork(info, _activeDownloads.value.size)
+            }
+            liveData.removeObserver(observer)
+            completionObservers.remove(info.id)
+        }
+        completionObservers[workId] = liveData to observer
+        liveData.observeForever(observer)
+    }
+
     private fun handleFinishedWork(info: WorkInfo, remainingActiveCount: Int) {
-        sessionEnqueuedWorkIds.remove(info.id)
         when (info.state) {
             WorkInfo.State.SUCCEEDED -> {
                 val uri = info.outputData.getString(DownloadWorkContract.KEY_URI)
                 val fileName = info.outputData.getString(DownloadWorkContract.KEY_FILE_NAME)
                 val mimeType = info.outputData.getString(DownloadWorkContract.KEY_MIME_TYPE)
                 val downloadedFile = if (!uri.isNullOrBlank() && !fileName.isNullOrBlank() && !mimeType.isNullOrBlank()) {
-                    DownloadedFile(Uri.parse(uri), fileName, mimeType)
+                    DownloadedFile(uri.toUri(), fileName, mimeType)
                 } else {
                     null
                 }
@@ -443,6 +794,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                         },
                     )
                 }
+                // The worker commits its history row before reporting success.
+                reloadHistory()
             }
 
             WorkInfo.State.FAILED -> {
@@ -483,13 +836,13 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             }
             if (activeInfo == null) {
                 locallyQueuedKeys.remove(downloadKey)
-                sessionEnqueuedWorkIds.remove(requestedId)
+                detachCompletionObserver(requestedId)
                 _activeDownloads.update { it - downloadKey }
             } else if (activeInfo.id != requestedId) {
                 // Existing unique work won the race; track it instead of leaving a phantom entry.
                 locallyQueuedKeys[downloadKey] = activeInfo.id
-                sessionEnqueuedWorkIds.remove(requestedId)
-                sessionEnqueuedWorkIds += activeInfo.id
+                detachCompletionObserver(requestedId)
+                observeWorkCompletion(activeInfo.id)
             }
         }
     }
@@ -506,10 +859,20 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         if (liveData != null && observer != null) liveData.removeObserver(observer)
         downloadsLiveData = null
         downloadsObserver = null
+        completionObservers.keys.toList().forEach(::detachCompletionObserver)
+    }
+
+    private fun detachCompletionObserver(workId: UUID) {
+        val (liveData, observer) = completionObservers.remove(workId) ?: return
+        liveData.removeObserver(observer)
     }
 
     override fun onCleared() {
         cancelAnalysis()
+        historyBootstrapJob?.cancel()
+        historyLoadJob?.cancel()
+        historySearchJob?.cancel()
+        historyAvailabilityJob?.cancel()
         detachDownloadsObserver()
         // WorkManager owns all active downloads; they continue after this ViewModel dies.
         super.onCleared()
@@ -532,6 +895,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         const val ANALYSIS_ATTEMPTS = 2
         const val ANALYSIS_ATTEMPT_TIMEOUT_MS = 16_000L
         const val RETRY_DELAY_MS = 650L
+        const val HISTORY_SEARCH_DEBOUNCE_MS = 210L
+        const val MAX_HISTORY_SEARCH_LENGTH = 200
+        const val AVAILABILITY_STALE_AFTER_MS = 6 * 60 * 60 * 1_000L
+        const val MAX_HANDLED_WORK_IDS = 256
         val NON_RETRYABLE_ANALYSIS_MESSAGES = listOf(
             "privada",
             "privado",

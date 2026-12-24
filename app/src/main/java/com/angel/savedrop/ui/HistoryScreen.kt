@@ -1,0 +1,1223 @@
+package com.angel.savedrop.ui
+
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.angel.savedrop.data.Author
+import com.angel.savedrop.data.DownloadRecord
+import com.angel.savedrop.data.DownloadedFile
+import com.angel.savedrop.data.FileAvailability
+import com.angel.savedrop.data.HistorySort
+import com.angel.savedrop.data.HistoryDateRange
+import com.angel.savedrop.data.HistoryOrganizer
+import com.angel.savedrop.data.MediaType
+import com.angel.savedrop.data.VideoData
+import com.angel.savedrop.data.VideoStats
+import com.angel.savedrop.ui.components.IntegratedVideoPlayer
+import com.angel.savedrop.ui.components.MediaThumbnail
+import com.angel.savedrop.ui.components.RemoteImage
+import com.angel.savedrop.ui.theme.BackdropBlurDefaults
+import com.angel.savedrop.ui.theme.MotionEasingStandard
+import com.angel.savedrop.ui.theme.MotionFast
+import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.backdropBlur
+import com.angel.savedrop.ui.theme.motionDuration
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class DateFilter(val label: String, val range: HistoryDateRange) {
+    ALL("Todas", HistoryDateRange.ALL),
+    TODAY("Hoy", HistoryDateRange.TODAY),
+    WEEK("7 días", HistoryDateRange.WEEK),
+    MONTH("Este mes", HistoryDateRange.MONTH),
+}
+
+private enum class DeleteMode {
+    RECORDS,
+    FILES,
+    FILES_AND_RECORDS,
+    CLEAR,
+}
+
+private data class DeleteRequest(
+    val ids: Set<Long>,
+    val mode: DeleteMode,
+    val affectedCount: Int = ids.size,
+)
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun HistoryScreen(
+    viewModel: SaveDropViewModel,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+) {
+    val context = LocalContext.current
+    val historyState by viewModel.historyState.collectAsStateWithLifecycle()
+    val records = historyState.records
+    val query = historyState.query
+    val dateFilter = remember(query.dateRange) {
+        DateFilter.entries.firstOrNull { it.range == query.dateRange } ?: DateFilter.ALL
+    }
+    val selectedIds = remember { mutableStateMapOf<Long, Unit>() }
+    var detailRecord by remember { mutableStateOf<DownloadRecord?>(null) }
+    var playingRecord by remember { mutableStateOf<DownloadRecord?>(null) }
+    var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
+    var pendingRelink by remember { mutableStateOf<DownloadRecord?>(null) }
+    var topMenuExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var previousQuery by remember { mutableStateOf(query) }
+    val relinkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val record = pendingRelink
+        if (uri != null && record != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.relinkHistoryRecord(record.id, uri)
+        }
+        pendingRelink = null
+    }
+
+    val groupingReferenceTime = remember { System.currentTimeMillis() }
+    val groupLabelCache = remember { mutableMapOf<Long, Pair<Long, String>>() }
+    val grouped = remember(records) {
+        records.groupBy { record ->
+            val cached = groupLabelCache[record.id]
+            if (cached?.first == record.downloadedAt) {
+                cached.second
+            } else {
+                HistoryOrganizer.groupLabel(
+                    timestamp = record.downloadedAt,
+                    nowMillis = groupingReferenceTime,
+                ).also { label ->
+                    groupLabelCache[record.id] = record.downloadedAt to label
+                }
+            }
+        }
+    }
+    val hasActiveQuery = query.text.isNotBlank() ||
+        query.dateRange != HistoryDateRange.ALL ||
+        query.format.isNotBlank() ||
+        query.resolution.isNotBlank() ||
+        query.availability != null
+    val shouldLoadMore by remember(
+        listState,
+        records.size,
+        historyState.canLoadMore,
+        historyState.loadingMore,
+        historyState.refreshing,
+        historyState.initialLoading,
+    ) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            historyState.canLoadMore &&
+                !historyState.loadingMore &&
+                !historyState.refreshing &&
+                !historyState.initialLoading &&
+                layoutInfo.totalItemsCount > 0 &&
+                lastVisible >= layoutInfo.totalItemsCount - HISTORY_PREFETCH_DISTANCE
+        }
+    }
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) viewModel.loadMoreHistory()
+    }
+    LaunchedEffect(query) {
+        if (previousQuery != query && listState.firstVisibleItemIndex > 0) {
+            listState.scrollToItem(0)
+        }
+        previousQuery = query
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                modifier = Modifier.backdropBlur(
+                    shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+                    blurRadius = 18.dp,
+                    showBorder = false,
+                ),
+                title = {
+                    Column {
+                        Text(
+                            if (selectedIds.isEmpty()) "Historial" else "${selectedIds.size} seleccionados",
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (selectedIds.isEmpty()) {
+                            Text(
+                                if (hasActiveQuery) {
+                                    "${historyState.filteredCount} de ${historyState.allCount} registros"
+                                } else {
+                                    "${historyState.allCount} registros persistentes"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    if (selectedIds.isNotEmpty()) {
+                        IconButton(onClick = selectedIds::clear) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección")
+                        }
+                    }
+                },
+                actions = {
+                    if (selectedIds.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                deleteRequest = DeleteRequest(
+                                    selectedIds.keys.toSet(),
+                                    DeleteMode.RECORDS,
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Quitar registros seleccionados")
+                        }
+                        IconButton(
+                            onClick = {
+                                deleteRequest = DeleteRequest(
+                                    selectedIds.keys.toSet(),
+                                    DeleteMode.FILES_AND_RECORDS,
+                                )
+                            },
+                        ) {
+                            Icon(Icons.Rounded.DeleteForever, contentDescription = "Eliminar archivos seleccionados")
+                        }
+                    } else {
+                        FilledTonalIconButton(onClick = onToggleTheme) {
+                            Icon(
+                                if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (darkTheme) "Usar tema claro" else "Usar tema oscuro",
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { topMenuExpanded = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "Más opciones del historial")
+                            }
+                            DropdownMenu(
+                                expanded = topMenuExpanded,
+                                onDismissRequest = { topMenuExpanded = false },
+                                modifier = Modifier.backdropBlur(
+                                    shape = RoundedCornerShape(16.dp),
+                                    blurRadius = 16.dp,
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Comprobar archivos") },
+                                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                    enabled = !historyState.checkingFiles,
+                                    onClick = {
+                                        topMenuExpanded = false
+                                        viewModel.refreshHistoryAvailability()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Limpiar todo el historial") },
+                                    leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                                    onClick = {
+                                        topMenuExpanded = false
+                                        deleteRequest = DeleteRequest(
+                                            ids = emptySet(),
+                                            mode = DeleteMode.CLEAR,
+                                            affectedCount = historyState.allCount,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 126.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "tools", contentType = "tools") {
+                HistoryTools(
+                    query = query.text,
+                    onQueryChange = {
+                        viewModel.updateHistoryQuery(query.copy(text = it))
+                    },
+                    sort = query.sort,
+                    onSortChange = {
+                        viewModel.updateHistoryQuery(query.copy(sort = query.sort.next()))
+                    },
+                    dateFilter = dateFilter,
+                    onDateChange = {
+                        viewModel.updateHistoryQuery(
+                            query.copy(dateRange = dateFilter.next().range),
+                        )
+                    },
+                    formats = historyState.formats,
+                    formatFilter = query.format,
+                    onFormatChange = {
+                        viewModel.updateHistoryQuery(
+                            query.copy(format = historyState.formats.nextAfter(query.format)),
+                        )
+                    },
+                    resolutions = historyState.resolutions,
+                    resolutionFilter = query.resolution,
+                    onResolutionChange = {
+                        viewModel.updateHistoryQuery(
+                            query.copy(
+                                resolution = historyState.resolutions.nextAfter(query.resolution),
+                            ),
+                        )
+                    },
+                    availability = query.availability,
+                    onAvailabilityChange = {
+                        viewModel.updateHistoryQuery(
+                            query.copy(availability = query.availability.next()),
+                        )
+                    },
+                )
+            }
+
+            if (historyState.refreshing || historyState.checkingFiles) {
+                item(key = "refresh-progress", contentType = "progress") {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            if (historyState.checkingFiles) {
+                                "Comprobando archivos sin bloquear la lista..."
+                            } else {
+                                "Actualizando resultados..."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            when {
+                historyState.initialLoading -> item(key = "loading") {
+                    LibraryState(
+                        icon = { CircularProgressIndicator(modifier = Modifier.size(28.dp)) },
+                        title = "Cargando historial",
+                        message = "Leyendo las descargas guardadas en este dispositivo.",
+                    )
+                }
+                historyState.error.isNotBlank() && records.isEmpty() -> item(key = "error") {
+                    LibraryState(
+                        icon = { Icon(Icons.Rounded.ErrorOutline, contentDescription = null) },
+                        title = "No se pudo cargar el historial",
+                        message = historyState.error,
+                    )
+                }
+                historyState.allCount == 0 -> item(key = "empty") {
+                    LibraryState(
+                        icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                        title = "Aún no hay descargas",
+                        message = "Los videos descargados correctamente con SaveDrop aparecerán aquí.",
+                    )
+                }
+                historyState.filteredCount == 0 -> item(key = "no-results") {
+                    LibraryState(
+                        icon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        title = "Sin coincidencias",
+                        message = "Prueba otra búsqueda o quita alguno de los filtros.",
+                    )
+                }
+                else -> grouped.forEach { (header, groupRecords) ->
+                    stickyHeader(key = "header-$header", contentType = "date-header") {
+                        DateHeader(header, groupRecords.size)
+                    }
+                    items(
+                        items = groupRecords,
+                        key = { it.id },
+                        contentType = { "download-row" },
+                    ) { record ->
+                        HistoryRow(
+                            record = record,
+                            selected = record.id in selectedIds,
+                            selectionMode = selectedIds.isNotEmpty(),
+                            onClick = {
+                                if (selectedIds.isNotEmpty()) {
+                                    selectedIds.toggle(record.id)
+                                } else if (
+                                    record.mediaType == MediaType.VIDEO &&
+                                    record.availability == FileAvailability.AVAILABLE
+                                ) {
+                                    playingRecord = record
+                                } else {
+                                    detailRecord = record
+                                }
+                            },
+                            onLongClick = { selectedIds.toggle(record.id) },
+                            onPlay = { playingRecord = record },
+                            onShare = { shareRecord(context, record, viewModel) },
+                            onOpen = { openRecord(context, record, viewModel) },
+                            onDetails = { detailRecord = record },
+                            onAnalyzeSource = { viewModel.analyzeSourceUrl(record.sourceUrl) },
+                            onRelink = {
+                                pendingRelink = record
+                                relinkLauncher.launch(
+                                    arrayOf(record.mimeType.ifBlank { "video/*" }),
+                                )
+                            },
+                            onRemoveRecord = {
+                                deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.RECORDS)
+                            },
+                            onDeleteFile = {
+                                deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.FILES)
+                            },
+                            onDeleteBoth = {
+                                deleteRequest = DeleteRequest(setOf(record.id), DeleteMode.FILES_AND_RECORDS)
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (historyState.error.isNotBlank() && records.isNotEmpty()) {
+                item(key = "inline-error", contentType = "error") {
+                    Text(
+                        historyState.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            if (historyState.loadingMore) {
+                item(key = "loading-more", contentType = "progress") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Cargando más descargas…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    detailRecord?.let { record ->
+        RecordDetailsDialog(record = record, onDismiss = { detailRecord = null })
+    }
+    playingRecord?.let { record ->
+        LocalPlayerDialog(
+            record = record,
+            onDismiss = { playingRecord = null },
+            onPositionChanged = { viewModel.savePlaybackPosition(record.id, it) },
+        )
+    }
+    deleteRequest?.let { request ->
+        ConfirmDeleteDialog(
+            request = request,
+            onDismiss = { deleteRequest = null },
+            onConfirm = {
+                when (request.mode) {
+                    DeleteMode.RECORDS -> viewModel.removeHistoryRecords(request.ids)
+                    DeleteMode.FILES -> viewModel.deleteHistoryFiles(request.ids, removeRecords = false)
+                    DeleteMode.FILES_AND_RECORDS -> {
+                        viewModel.deleteHistoryFiles(request.ids, removeRecords = true)
+                    }
+                    DeleteMode.CLEAR -> viewModel.clearHistory()
+                }
+                selectedIds.clear()
+                deleteRequest = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun HistoryTools(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    sort: HistorySort,
+    onSortChange: () -> Unit,
+    dateFilter: DateFilter,
+    onDateChange: () -> Unit,
+    formats: List<String>,
+    formatFilter: String,
+    onFormatChange: () -> Unit,
+    resolutions: List<String>,
+    resolutionFilter: String,
+    onResolutionChange: () -> Unit,
+    availability: FileAvailability?,
+    onAvailabilityChange: () -> Unit,
+) {
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .backdropBlur(shape = shape, blurRadius = 18.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotBlank()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Rounded.Clear, contentDescription = "Borrar búsqueda")
+                    }
+                }
+            },
+            placeholder = { Text("Buscar por título o archivo") },
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AssistChip(
+                onClick = onSortChange,
+                label = { Text(sort.label()) },
+                leadingIcon = {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            )
+            FilterChip(
+                selected = dateFilter != DateFilter.ALL,
+                onClick = onDateChange,
+                label = { Text(dateFilter.label) },
+                leadingIcon = { Icon(Icons.Rounded.FilterAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
+            if (formats.isNotEmpty()) {
+                FilterChip(
+                    selected = formatFilter.isNotBlank(),
+                    onClick = onFormatChange,
+                    label = { Text(formatFilter.ifBlank { "Formato" }) },
+                )
+            }
+            if (resolutions.isNotEmpty()) {
+                FilterChip(
+                    selected = resolutionFilter.isNotBlank(),
+                    onClick = onResolutionChange,
+                    label = { Text(resolutionFilter.ifBlank { "Resolución" }) },
+                )
+            }
+            FilterChip(
+                selected = availability != null,
+                onClick = onAvailabilityChange,
+                label = { Text(availability?.label() ?: "Estado") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DateHeader(label: String, count: Int) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .backdropBlur(
+                shape = RoundedCornerShape(12.dp),
+                blurRadius = 14.dp,
+                showBorder = false,
+            )
+            .semantics { heading() },
+        color = Color.Transparent,
+    ) {
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryRow(
+    record: DownloadRecord,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onPlay: () -> Unit,
+    onShare: () -> Unit,
+    onOpen: () -> Unit,
+    onDetails: () -> Unit,
+    onAnalyzeSource: () -> Unit,
+    onRelink: () -> Unit,
+    onRemoveRecord: () -> Unit,
+    onDeleteFile: () -> Unit,
+    onDeleteBoth: () -> Unit,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(22.dp)
+    val availabilityLabel = record.availability.label()
+    val metadataLine = remember(
+        record.id,
+        record.downloadedAt,
+        record.durationMs,
+        record.sizeBytes,
+        record.resolution,
+        record.format,
+    ) {
+        record.metadataLine()
+    }
+    val rowDescription = remember(record.title, record.displayName, availabilityLabel) {
+        "${record.title.ifBlank { record.displayName }}, $availabilityLabel"
+    }
+    val rowColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.74f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(rowColor)
+            .border(width = 1.dp, color = borderColor, shape = shape)
+            .semantics {
+                role = Role.Button
+                this.selected = selected
+                contentDescription = rowDescription
+            }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box {
+            Surface(
+                modifier = Modifier
+                    .size(width = 82.dp, height = 66.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                when {
+                    record.availability == FileAvailability.AVAILABLE &&
+                        record.mediaUri.isNotBlank() -> MediaThumbnail(
+                        uri = record.mediaUri,
+                        contentDescription = "Miniatura de ${record.title}",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    record.availability != FileAvailability.MISSING &&
+                        record.coverUrl.isNotBlank() -> RemoteImage(
+                        url = record.coverUrl,
+                        contentDescription = "Portada de ${record.title}",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Movie, contentDescription = null)
+                    }
+                }
+            }
+            if (selected) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                        .size(24.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(Icons.Rounded.Check, contentDescription = "Seleccionado", modifier = Modifier.padding(4.dp))
+                }
+            }
+        }
+
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                record.title.ifBlank { record.displayName },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                record.displayName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                metadataLine,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AvailabilityDot(record.availability)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    availabilityLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (record.availability == FileAvailability.AVAILABLE) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                )
+            }
+        }
+
+        if (!selectionMode) {
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "Acciones de ${record.title}")
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.backdropBlur(
+                        shape = RoundedCornerShape(16.dp),
+                        blurRadius = 16.dp,
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                ) {
+                    if (record.mediaType == MediaType.VIDEO && record.availability == FileAvailability.AVAILABLE) {
+                        DropdownMenuItem(
+                            text = { Text("Reproducir") },
+                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                            onClick = { menuExpanded = false; onPlay() },
+                        )
+                    }
+                    if (record.availability == FileAvailability.AVAILABLE) {
+                        DropdownMenuItem(
+                            text = { Text("Compartir") },
+                            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                            onClick = { menuExpanded = false; onShare() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Abrir ubicación/archivo") },
+                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                            onClick = { menuExpanded = false; onOpen() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Ver detalles") },
+                        onClick = { menuExpanded = false; onDetails() },
+                    )
+                    if (record.sourceUrl.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Volver a analizar el enlace") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            onClick = { menuExpanded = false; onAnalyzeSource() },
+                        )
+                    }
+                    if (record.availability != FileAvailability.AVAILABLE) {
+                        DropdownMenuItem(
+                            text = { Text("Localizar archivo de nuevo") },
+                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                            onClick = { menuExpanded = false; onRelink() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Quitar solo del historial") },
+                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                        onClick = { menuExpanded = false; onRemoveRecord() },
+                    )
+                    if (record.mediaUri.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = { Text("Eliminar solo el archivo") },
+                            leadingIcon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
+                            onClick = { menuExpanded = false; onDeleteFile() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Eliminar archivo y registro") },
+                            leadingIcon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
+                            onClick = { menuExpanded = false; onDeleteBoth() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvailabilityDot(availability: FileAvailability) {
+    Surface(
+        modifier = Modifier.size(7.dp),
+        shape = CircleShape,
+        color = if (availability == FileAvailability.AVAILABLE) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.error
+        },
+    ) {}
+}
+
+@Composable
+internal fun LibraryState(
+    icon: @Composable () -> Unit,
+    title: String,
+    message: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp, horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            modifier = Modifier.size(58.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) { icon() }
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun RecordDetailsDialog(record: DownloadRecord, onDismiss: () -> Unit) {
+    val rows = remember(record) {
+        listOf(
+        "Archivo" to record.displayName,
+        "Descargado" to formatFullDate(record.downloadedAt),
+        "Duración" to formatMillis(record.durationMs),
+        "Tamaño" to formatBytes(record.sizeBytes),
+        "Formato" to record.format.ifBlank { "No disponible" },
+        "Resolución" to record.resolution.ifBlank { "No disponible" },
+        "Estado" to record.availability.label(),
+        "Ubicación" to record.relativePath.ifBlank { "URI administrada por Android" },
+        )
+    }
+    AlertDialog(
+        modifier = Modifier.backdropBlur(
+            shape = RoundedCornerShape(28.dp),
+            blurRadius = 22.dp,
+        ),
+        onDismissRequest = onDismiss,
+        title = { Text(record.title.ifBlank { "Detalles" }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                rows.forEach { (label, value) ->
+                    Column {
+                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text(value, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
+    )
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+    request: DeleteRequest,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val count = request.affectedCount
+    val (title, message) = when (request.mode) {
+        DeleteMode.RECORDS -> "Quitar del historial" to
+            "Se quitarán $count registros, pero los archivos permanecerán en el dispositivo."
+        DeleteMode.FILES -> "Eliminar archivos" to
+            "Se eliminarán físicamente $count archivos. Los registros permanecerán marcados como no disponibles."
+        DeleteMode.FILES_AND_RECORDS -> "Eliminar archivos y registros" to
+            "Se eliminarán físicamente $count archivos y también sus registros. Esta acción no se puede deshacer."
+        DeleteMode.CLEAR -> "Limpiar historial" to
+            "Se quitarán todos los registros. Los archivos descargados no se eliminarán."
+    }
+    AlertDialog(
+        modifier = Modifier.backdropBlur(
+            shape = RoundedCornerShape(28.dp),
+            blurRadius = 22.dp,
+        ),
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.DeleteForever, contentDescription = null) },
+        title = { Text(title) },
+        text = { Text(message) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(if (request.mode == DeleteMode.RECORDS || request.mode == DeleteMode.CLEAR) "Quitar" else "Eliminar")
+            }
+        },
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
+    )
+}
+
+@Composable
+internal fun LocalPlayerDialog(
+    record: DownloadRecord,
+    onDismiss: () -> Unit,
+    onPositionChanged: (Long) -> Unit,
+) {
+    val fastDuration = motionDuration(MotionFast)
+    val mediumDuration = motionDuration(MotionMedium)
+    var contentVisible by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+
+    fun dismissSmoothly() {
+        if (closing) return
+        closing = true
+        contentVisible = false
+    }
+
+    LaunchedEffect(Unit) {
+        contentVisible = true
+    }
+    LaunchedEffect(closing) {
+        if (closing) {
+            delay(mediumDuration.toLong())
+            onDismiss()
+        }
+    }
+
+    val video = remember(record) {
+        VideoData(
+            id = "local-${record.id}",
+            sourceUrl = record.sourceUrl,
+            title = record.title.ifBlank { record.displayName },
+            coverUrl = record.coverUrl,
+            videoUrl = record.mediaUri,
+            audioUrl = "",
+            durationSeconds = (record.durationMs / 1_000L).toInt(),
+            region = "",
+            author = Author(nickname = record.authorName),
+            stats = VideoStats(),
+        )
+    }
+    Dialog(
+        onDismissRequest = ::dismissSmoothly,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        AnimatedVisibility(
+            visible = contentVisible,
+            enter = fadeIn(
+                tween(mediumDuration, easing = MotionEasingStandard),
+            ) + scaleIn(
+                initialScale = 0.985f,
+                animationSpec = tween(mediumDuration, easing = MotionEasingStandard),
+            ),
+            exit = fadeOut(
+                tween(fastDuration, easing = MotionEasingStandard),
+            ) + scaleOut(
+                targetScale = 0.99f,
+                animationSpec = tween(mediumDuration, easing = MotionEasingStandard),
+            ),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .backdropBlur(
+                        shape = RoundedCornerShape(0.dp),
+                        blurRadius = 24.dp,
+                        style = BackdropBlurDefaults.media(tintAlpha = 0.80f),
+                        showBorder = false,
+                    ),
+                color = Color.Transparent,
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 22.dp, start = 10.dp, end = 14.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = ::dismissSmoothly) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Cerrar reproductor",
+                                tint = Color.White,
+                            )
+                        }
+                        Text(
+                            video.title,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White,
+                        )
+                    }
+                    IntegratedVideoPlayer(
+                        video = video,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        initialPositionMs = record.lastPositionMs,
+                        onPositionChanged = onPositionChanged,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun shareRecord(context: Context, record: DownloadRecord, viewModel: SaveDropViewModel) {
+    if (record.mediaUri.isBlank()) {
+        viewModel.showError("Este registro no tiene un archivo disponible.")
+        return
+    }
+    shareDownloadedFile(
+        context,
+        DownloadedFile(
+            uri = record.mediaUri.toUri(),
+            fileName = record.displayName,
+            mimeType = record.mimeType.ifBlank { "video/*" },
+        ),
+        viewModel,
+    )
+}
+
+private fun openRecord(context: Context, record: DownloadRecord, viewModel: SaveDropViewModel) {
+    if (record.mediaUri.isBlank()) {
+        viewModel.showError("Este registro no tiene un archivo disponible.")
+        return
+    }
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(record.mediaUri.toUri(), record.mimeType.ifBlank { "video/*" })
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+        )
+    }.onFailure {
+        viewModel.showError("Android no encontró una aplicación para abrir el archivo.")
+    }
+}
+
+private fun DownloadRecord.metadataLine(): String {
+    return listOf(
+        formatFullDate(downloadedAt),
+        formatMillis(durationMs).takeIf { durationMs > 0 },
+        formatBytes(sizeBytes).takeIf { sizeBytes > 0 },
+        resolution.takeIf(String::isNotBlank),
+        format.takeIf(String::isNotBlank),
+    ).filterNotNull().joinToString(" · ")
+}
+
+private fun formatFullDate(timestamp: Long): String {
+    return checkNotNull(FULL_DATE_FORMATTER.get()).format(Date(timestamp))
+}
+
+internal fun formatMillis(value: Long): String {
+    if (value <= 0) return "Duración no disponible"
+    val totalSeconds = value / 1_000L
+    val hours = totalSeconds / 3_600
+    val minutes = (totalSeconds % 3_600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%d:%02d".format(minutes, seconds)
+}
+
+internal fun formatBytes(value: Long): String {
+    if (value <= 0) return "Tamaño no disponible"
+    var number = value.toDouble()
+    var index = 0
+    while (number >= 1_024 && index < FILE_SIZE_UNITS.lastIndex) {
+        number /= 1_024
+        index++
+    }
+    return if (index == 0) "${number.toLong()} ${FILE_SIZE_UNITS[index]}"
+    else String.format(Locale.US, "%.1f %s", number, FILE_SIZE_UNITS[index])
+}
+
+private fun MutableMap<Long, Unit>.toggle(id: Long) {
+    if (remove(id) == null) put(id, Unit)
+}
+
+private fun HistorySort.next(): HistorySort =
+    HistorySort.entries[(ordinal + 1) % HistorySort.entries.size]
+private fun HistorySort.label(): String = when (this) {
+    HistorySort.NEWEST -> "Más recientes"
+    HistorySort.OLDEST -> "Más antiguos"
+    HistorySort.NAME -> "Alfabético"
+    HistorySort.SIZE -> "Por tamaño"
+}
+
+private fun DateFilter.next(): DateFilter =
+    DateFilter.entries[(ordinal + 1) % DateFilter.entries.size]
+
+private fun List<String>.nextAfter(current: String): String {
+    if (isEmpty()) return ""
+    if (current.isBlank()) return first()
+    val index = indexOf(current)
+    return if (index < 0 || index == lastIndex) "" else get(index + 1)
+}
+
+private fun FileAvailability?.next(): FileAvailability? {
+    if (this == null) return FileAvailability.AVAILABLE
+    val index = FileAvailability.entries.indexOf(this)
+    return if (index == FileAvailability.entries.lastIndex) null else FileAvailability.entries[index + 1]
+}
+
+private fun FileAvailability.label(): String = when (this) {
+    FileAvailability.AVAILABLE -> "Disponible"
+    FileAvailability.MISSING -> "Archivo no encontrado"
+    FileAvailability.PERMISSION_REQUIRED -> "Permiso requerido"
+    FileAvailability.SOURCE_ONLY -> "Referencia heredada"
+}
+
+private const val HISTORY_PREFETCH_DISTANCE = 7
+private val FILE_SIZE_UNITS = arrayOf("B", "KB", "MB", "GB")
+private val FULL_DATE_FORMATTER = ThreadLocal.withInitial {
+    DateFormat.getDateTimeInstance(
+        DateFormat.MEDIUM,
+        DateFormat.SHORT,
+        Locale.forLanguageTag("es-MX"),
+    )
+}

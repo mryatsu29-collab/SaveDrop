@@ -18,10 +18,10 @@ val TextPrimaryLight = Color(0xFF172033)
 val TextSecondaryLight = Color(0xFF667287)
 val BorderLight = Color(0xFFDDE4F0)
 
-// Paleta oscura: azul noche, no negro puro, para reducir contraste agresivo.
-val CanvasDark = Color(0xFF0C111B)
-val SurfaceDark = Color(0xFF141B27)
-val SurfaceSoftDark = Color(0xFF1C2634)
-val TextPrimaryDark = Color(0xFFF4F6FA)
-val TextSecondaryDark = Color(0xFFAAB5C6)
-val BorderDark = Color(0xFF2B3748)
+// Paleta oscura: negro profundo neutro con superficies y separadores sin matices fríos.
+val CanvasDark = Color(0xFF000000)
+val SurfaceDark = Color(0xFF0A0A0A)
+val SurfaceSoftDark = Color(0xFF151515)
+val TextPrimaryDark = Color(0xFFF5F5F5)
+val TextSecondaryDark = Color(0xFFB3B3B3)
+val BorderDark = Color(0xFF2A2A2A)

@@ -12,8 +12,8 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 29
-        versionName = "3.0.0"
+        versionCode = 33
+        versionName = "3.4.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -74,6 +74,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Desenfoque de fondo dinámico para superficies Compose.
+    implementation("dev.chrisbanes.haze:haze:1.7.2")
 
     // Reproductor integrado: Media3 / ExoPlayer.
     implementation("androidx.media3:media3-exoplayer:1.10.1")

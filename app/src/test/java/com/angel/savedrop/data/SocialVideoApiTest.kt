@@ -40,6 +40,16 @@ class SocialVideoApiTest {
             "https://vm.tiktok.com/ZM123/",
             api.normalizeUrl("Mira este video de TikTok https://vm.tiktok.com/ZM123/"),
         )
+        assertEquals(
+            "https://x.com/usuario/status/1234567890123456789",
+            api.normalizeUrl(
+                "Ayuda https://example.com/compartir y video https://x.com/usuario/status/1234567890123456789.",
+            ),
+        )
+        assertEquals(
+            "https://vm.tiktok.com/ZM123/",
+            api.normalizeUrl("Mira este video: vm.tiktok.com/ZM123/"),
+        )
     }
 
     @Test

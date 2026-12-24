@@ -54,13 +54,41 @@ class SocialVideoApi(
             throw IllegalArgumentException("Pega un enlace de TikTok, X o Twitter para continuar.")
         }
 
-        val match = URL_PATTERN.find(trimmed)?.value ?: trimmed
-        val cleaned = match.trimEnd(')', ']', '}', '>', '"', '\'', ',', '.', ';', '!', '?', '…')
+        val explicitLinks = URL_PATTERN.findAll(trimmed).map { it.value }.toList()
+        val knownHostLinks = KNOWN_HOST_LINK_PATTERN.findAll(trimmed).map { it.value }.toList()
+        val rawCandidates = (explicitLinks + knownHostLinks).distinct().ifEmpty {
+            listOf(trimmed)
+        }
+        val candidates = rawCandidates.map(::normalizeCandidateSyntax)
+        return candidates.firstOrNull(::isSupportedCandidate) ?: candidates.first()
+    }
+
+    private fun normalizeCandidateSyntax(value: String): String {
+        val cleaned = value.trim().trimEnd(
+            ')',
+            ']',
+            '}',
+            '>',
+            '"',
+            '\'',
+            ',',
+            '.',
+            ';',
+            '!',
+            '?',
+            '\u2026',
+        )
         return if (cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)) {
             cleaned
         } else {
             "https://$cleaned"
         }
+    }
+
+    private fun isSupportedCandidate(value: String): Boolean {
+        val uri = runCatching { URI(value) }.getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) return false
+        return uri.host.equals(TCO_HOST, ignoreCase = true) || sources.any { it.supports(uri) }
     }
 
     private fun parseHttpsUri(value: String): URI {
@@ -134,6 +162,10 @@ class SocialVideoApi(
         const val TCO_HOST = "t.co"
         const val METADATA_CACHE_TTL_MS = 90_000L
         const val MAX_METADATA_CACHE_ITEMS = 12
-        val URL_PATTERN = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+        val URL_PATTERN = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+        val KNOWN_HOST_LINK_PATTERN = Regex(
+            """(?:[\w-]+\.)*(?:tiktok\.com|x\.com|twitter\.com|t\.co)/[^\s<>"']+""",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

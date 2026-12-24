@@ -1,14 +1,18 @@
 package com.angel.savedrop.data
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
@@ -40,6 +44,10 @@ object DownloadWorkContract {
     const val KEY_ERROR = "error"
     const val KEY_DOWNLOAD_KEY = "download_key"
     const val KEY_QUICK_SHARE_ORIGIN = "quick_share_origin"
+    const val KEY_TITLE = "title"
+    const val KEY_AUTHOR_NAME = "author_name"
+    const val KEY_COVER_URL = "cover_url"
+    const val KEY_DURATION_MS = "duration_ms"
 
     const val UNKNOWN_PROGRESS = -1
 
@@ -203,6 +211,17 @@ class MediaDownloadWorker(
             success = true,
         )
 
+        DownloadHistoryRepository.get(applicationContext).recordCompleted(
+            workId = id.toString(),
+            sourceUrl = sourceUrl,
+            file = file,
+            title = inputData.getString(DownloadWorkContract.KEY_TITLE).orEmpty(),
+            authorName = inputData.getString(DownloadWorkContract.KEY_AUTHOR_NAME).orEmpty(),
+            coverUrl = inputData.getString(DownloadWorkContract.KEY_COVER_URL).orEmpty(),
+            requestedDurationMs = inputData.getLong(DownloadWorkContract.KEY_DURATION_MS, 0L),
+            mediaType = mediaType,
+        )
+
         return Result.success(
             workDataOf(
                 DownloadWorkContract.KEY_URI to file.uri.toString(),
@@ -272,6 +291,15 @@ class MediaDownloadWorker(
     }
 
     private fun showFinishedNotification(title: String, message: String, success: Boolean) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val notification = NotificationCompat.Builder(applicationContext, DOWNLOAD_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_download)
             .setContentTitle(title)

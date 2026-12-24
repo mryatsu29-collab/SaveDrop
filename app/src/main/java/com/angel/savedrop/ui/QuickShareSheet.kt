@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,11 +36,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Launch
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Launch
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -78,31 +79,49 @@ import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.RemoteImage
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
-import com.angel.savedrop.ui.theme.MotionEasingEmphasized
 import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.motionDuration
+import com.angel.savedrop.ui.theme.reducedMotionEnabled
 import com.angel.savedrop.ui.theme.smoothPress
 import com.angel.savedrop.ui.theme.smoothSpring
 import kotlinx.coroutines.delay
 
-private enum class QuickShareStage {
-    LOADING,
-    READY,
-    DOWNLOADING,
-    ERROR,
+private sealed interface QuickShareContent {
+    val key: String
+
+    data class Loading(
+        val message: String,
+        val showRetry: Boolean,
+    ) : QuickShareContent {
+        override val key: String = "loading"
+    }
+
+    data class Ready(val video: VideoData) : QuickShareContent {
+        override val key: String = "ready"
+    }
+
+    data object Downloading : QuickShareContent {
+        override val key: String = "downloading"
+    }
+
+    data class Error(val message: String) : QuickShareContent {
+        override val key: String = "error"
+    }
 }
 
-/** Compact, solid-color bottom sheet used when SaveDrop is selected from another app's Share menu. */
+/** Compact translucent bottom sheet used when SaveDrop is selected from another app's Share menu. */
 @Composable
 fun QuickShareSheet(
     state: AppUiState,
     viewModel: SaveDropViewModel,
+    backgroundBlurAvailable: Boolean,
     onDismiss: () -> Unit,
     onOpenFullApp: () -> Unit,
 ) {
     val context = LocalContext.current
     val fastDuration = motionDuration(MotionFast)
     val mediumDuration = motionDuration(MotionMedium)
+    val reduceMotion = reducedMotionEnabled()
     val panelSpring = smoothSpring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.92f, stiffness = 330f)
     val stageOffsetSpring = smoothSpring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.93f, stiffness = 360f)
     var panelVisible by remember { mutableStateOf(false) }
@@ -126,7 +145,8 @@ fun QuickShareSheet(
     }
     LaunchedEffect(downloadQueued) {
         if (downloadQueued) {
-            delay(620)
+            // Keep the confirmation legible without forcing a long motion sequence.
+            delay(if (reduceMotion) 180L else 620L)
             dismissSmoothly()
         }
     }
@@ -166,17 +186,39 @@ fun QuickShareSheet(
         }
     }
 
-    val stage = when {
-        downloadQueued -> QuickShareStage.DOWNLOADING
-        state.error.isNotBlank() -> QuickShareStage.ERROR
-        state.video != null -> QuickShareStage.READY
-        else -> QuickShareStage.LOADING
+    /*
+     * AnimatedContent keeps its outgoing target composed during the transition. Capturing the
+     * payload here prevents an outgoing READY frame from reading a newer state where video=null.
+     */
+    val content = when {
+        downloadQueued -> QuickShareContent.Downloading
+        state.error.isNotBlank() -> QuickShareContent.Error(state.error)
+        state.video != null -> QuickShareContent.Ready(state.video)
+        else -> QuickShareContent.Loading(
+            message = state.notice,
+            showRetry = analysisTakingLong,
+        )
     }
 
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (panelVisible) 0.30f else 0f,
+        targetValue = if (panelVisible) {
+            if (backgroundBlurAvailable) 0.18f else 0.32f
+        } else {
+            0f
+        },
         animationSpec = tween(mediumDuration, easing = MotionEasingStandard),
         label = "quickShareScrim",
+    )
+    val panelAlpha by animateFloatAsState(
+        targetValue = when {
+            backgroundBlurAvailable && darkSurface -> 0.72f
+            backgroundBlurAvailable -> 0.62f
+            darkSurface -> 0.94f
+            else -> 0.96f
+        },
+        animationSpec = tween(mediumDuration, easing = MotionEasingStandard),
+        label = "quickSharePanelAlpha",
     )
 
     val outsideInteraction = remember { MutableInteractionSource() }
@@ -213,18 +255,21 @@ fun QuickShareSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
-                    .animateContentSize(
-                        animationSpec = tween(mediumDuration, easing = MotionEasingEmphasized),
-                    )
                     .clickable(
                         interactionSource = panelInteraction,
                         indication = null,
                         onClick = {},
-                    ),
+                ),
                 shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = panelAlpha),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(
+                        alpha = if (backgroundBlurAvailable) 0.40f else 0.56f,
+                    ),
+                ),
                 tonalElevation = 0.dp,
-                shadowElevation = 14.dp,
+                shadowElevation = if (backgroundBlurAvailable) 2.dp else 4.dp,
             ) {
                 Column(
                     modifier = Modifier
@@ -248,12 +293,13 @@ fun QuickShareSheet(
                     Spacer(Modifier.height(18.dp))
 
                     AnimatedContent(
-                        targetState = stage,
+                        targetState = content,
+                        contentKey = QuickShareContent::key,
                         transitionSpec = {
                             (fadeIn(
                                 animationSpec = tween(
                                     durationMillis = mediumDuration,
-                                    delayMillis = 35,
+                                    delayMillis = if (reduceMotion) 0 else 35,
                                     easing = MotionEasingStandard,
                                 ),
                             ) + slideInVertically(
@@ -267,21 +313,21 @@ fun QuickShareSheet(
                                     ))
                         },
                         label = "quickShareContent",
-                    ) { currentStage ->
-                        when (currentStage) {
-                            QuickShareStage.LOADING -> QuickShareLoading(
-                                message = state.notice,
-                                showRetry = analysisTakingLong,
+                    ) { currentContent ->
+                        when (currentContent) {
+                            is QuickShareContent.Loading -> QuickShareLoading(
+                                message = currentContent.message,
+                                showRetry = currentContent.showRetry,
                                 onRetry = viewModel::retryAnalysis,
                             )
-                            QuickShareStage.READY -> QuickShareReady(
-                                video = requireNotNull(state.video),
+                            is QuickShareContent.Ready -> QuickShareReady(
+                                video = currentContent.video,
                                 onDownload = requestDownload,
                                 onOpenFullApp = onOpenFullApp,
                             )
-                            QuickShareStage.DOWNLOADING -> QuickShareDownloading()
-                            QuickShareStage.ERROR -> QuickShareError(
-                                message = state.error,
+                            QuickShareContent.Downloading -> QuickShareDownloading()
+                            is QuickShareContent.Error -> QuickShareError(
+                                message = currentContent.message,
                                 onRetry = viewModel::retryAnalysis,
                                 onOpenFullApp = onOpenFullApp,
                                 onClose = ::dismissSmoothly,
@@ -398,8 +444,11 @@ private fun QuickShareReady(
     onDownload: () -> Unit,
     onOpenFullApp: () -> Unit,
 ) {
-    var revealPreview by remember(video.id) { mutableStateOf(false) }
-    var revealActions by remember(video.id) { mutableStateOf(false) }
+    val reduceMotion = reducedMotionEnabled()
+    val previewDelay = motionDuration(35)
+    val actionsDelay = motionDuration(95)
+    var revealPreview by remember(video.id, reduceMotion) { mutableStateOf(reduceMotion) }
+    var revealActions by remember(video.id, reduceMotion) { mutableStateOf(reduceMotion) }
     val density = LocalDensity.current
     val previewSpring = smoothSpring<Float>(dampingRatio = 0.93f, stiffness = 390f)
     val actionsSpring = smoothSpring<Float>(dampingRatio = 0.94f, stiffness = 410f)
@@ -407,9 +456,10 @@ private fun QuickShareReady(
     val actionOffset = with(density) { 16.dp.toPx() }
 
     LaunchedEffect(video.id) {
-        delay(35)
+        if (reduceMotion) return@LaunchedEffect
+        delay(previewDelay.toLong())
         revealPreview = true
-        delay(95)
+        delay(actionsDelay.toLong())
         revealActions = true
     }
 
@@ -522,7 +572,7 @@ private fun QuickShareReady(
                 },
         ) {
             Icon(
-                imageVector = Icons.Rounded.Launch,
+                imageVector = Icons.AutoMirrored.Rounded.Launch,
                 contentDescription = null,
                 modifier = Modifier.size(17.dp),
             )

@@ -14,6 +14,20 @@ enum class MediaType {
     AUDIO,
 }
 
+enum class FileAvailability {
+    AVAILABLE,
+    MISSING,
+    PERMISSION_REQUIRED,
+    SOURCE_ONLY,
+}
+
+enum class HistorySort {
+    NEWEST,
+    OLDEST,
+    NAME,
+    SIZE,
+}
+
 enum class SourcePlatform(val displayName: String) {
     TIKTOK("TikTok"),
     X("X / Twitter"),
@@ -50,13 +64,25 @@ data class VideoData(
 )
 
 @Immutable
-data class RecentVideo(
-    val id: String,
+data class DownloadRecord(
+    val id: Long,
+    val workId: String,
     val sourceUrl: String,
+    val mediaUri: String,
+    val displayName: String,
+    val mimeType: String,
     val title: String,
-    val coverUrl: String,
     val authorName: String,
-    val savedAt: Long,
+    val coverUrl: String,
+    val downloadedAt: Long,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val resolution: String,
+    val format: String,
+    val mediaType: MediaType,
+    val relativePath: String,
+    val availability: FileAvailability,
+    val lastPositionMs: Long = 0,
 )
 
 @Immutable
@@ -74,6 +100,5 @@ data class AppUiState(
     val notice: String = "",
     val video: VideoData? = null,
     val lastDownloadedFile: DownloadedFile? = null,
-    val history: List<RecentVideo> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
