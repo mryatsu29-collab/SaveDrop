@@ -1,8 +1,6 @@
 package com.angel.savedrop.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,8 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -64,6 +61,8 @@ import com.angel.savedrop.ui.compactNumber
 import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
 
+private val PreviewFooter = Color(0xFF172033)
+
 @Composable
 internal fun ResultSection(
     video: VideoData,
@@ -75,43 +74,47 @@ internal fun ResultSection(
     onOpenOriginal: () -> Unit,
     onShareFile: (() -> Unit)?,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle(eyebrow = "LISTO PARA GUARDAR", title = "Vista previa")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle(eyebrow = "Resultado", title = "Vista previa")
         ContentSurface(contentPadding = PaddingValues(0.dp)) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth >= 680.dp) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         PreviewPanel(
-                            video,
-                            onPlay,
-                            Modifier.weight(0.44f).aspectRatio(0.78f),
+                            video = video,
+                            onPlay = onPlay,
+                            modifier = Modifier
+                                .weight(0.44f)
+                                .aspectRatio(0.78f),
                         )
                         ResultDetails(
-                            video,
-                            state,
-                            onDownloadVideo,
-                            onDownloadAudio,
-                            onCopyLink,
-                            onOpenOriginal,
-                            onShareFile,
-                            Modifier.weight(0.56f),
+                            video = video,
+                            state = state,
+                            onDownloadVideo = onDownloadVideo,
+                            onDownloadAudio = onDownloadAudio,
+                            onCopyLink = onCopyLink,
+                            onOpenOriginal = onOpenOriginal,
+                            onShareFile = onShareFile,
+                            modifier = Modifier.weight(0.56f),
                         )
                     }
                 } else {
                     Column {
                         PreviewPanel(
-                            video,
-                            onPlay,
-                            Modifier.fillMaxWidth().aspectRatio(0.92f),
+                            video = video,
+                            onPlay = onPlay,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.92f),
                         )
                         ResultDetails(
-                            video,
-                            state,
-                            onDownloadVideo,
-                            onDownloadAudio,
-                            onCopyLink,
-                            onOpenOriginal,
-                            onShareFile,
+                            video = video,
+                            state = state,
+                            onDownloadVideo = onDownloadVideo,
+                            onDownloadAudio = onDownloadAudio,
+                            onCopyLink = onCopyLink,
+                            onOpenOriginal = onOpenOriginal,
+                            onShareFile = onShareFile,
                         )
                     }
                 }
@@ -121,83 +124,110 @@ internal fun ResultSection(
 }
 
 @Composable
-private fun PreviewPanel(video: VideoData, onPlay: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
-        if (video.coverUrl.isNotBlank()) {
-            RemoteImage(
-                url = video.coverUrl,
-                contentDescription = "Portada del video de ${video.author.nickname}",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            androidx.compose.foundation.Image(
-                painter = painterResource(R.drawable.logo_mark),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(104.dp)
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(30.dp)),
-            )
-        }
-
+private fun PreviewPanel(
+    video: VideoData,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
         Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.58f)),
-                    ),
-                ),
-        )
-
-        Surface(
-            modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = Color.White.copy(alpha = 0.90f),
-        ) {
-            Row(
-                Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF0A84FF), modifier = Modifier.size(17.dp))
-                Text("Disponible", color = Color(0xFF111114), style = MaterialTheme.typography.labelMedium)
-            }
-        }
-
-        Surface(
             modifier = Modifier
-                .align(Alignment.Center)
-                .size(64.dp)
-                .shadow(10.dp, CircleShape)
-                .semantics { role = Role.Button }
-                .clickable(onClick = onPlay),
-            shape = CircleShape,
-            color = Color.White.copy(alpha = 0.92f),
+                .fillMaxWidth()
+                .weight(1f),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    Icons.Rounded.PlayArrow,
-                    contentDescription = "Abrir vista previa",
-                    tint = Color(0xFF0A84FF),
-                    modifier = Modifier.size(34.dp),
-                )
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                if (video.coverUrl.isNotBlank()) {
+                    RemoteImage(
+                        url = video.coverUrl,
+                        contentDescription = "Portada del video de ${video.author.nickname}",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        androidx.compose.foundation.Image(
+                            painter = painterResource(R.drawable.logo_mark),
+                            contentDescription = null,
+                            modifier = Modifier.size(96.dp),
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(14.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Text(
+                        "Disponible",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(60.dp)
+                    .semantics { role = Role.Button }
+                    .clickable(onClick = onPlay),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Abrir vista previa",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
             }
         }
 
         Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(48.dp)
+                .padding(horizontal = 0.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PreviewStat(Icons.Rounded.Visibility, compactNumber(video.stats.plays))
-            PreviewStat(Icons.Rounded.Favorite, compactNumber(video.stats.likes))
-            PreviewStat(Icons.Rounded.ChatBubble, compactNumber(video.stats.comments))
-            PreviewStat(Icons.Rounded.Share, compactNumber(video.stats.shares))
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = PreviewFooter,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PreviewStat(Icons.Rounded.Visibility, compactNumber(video.stats.plays))
+                    PreviewStat(Icons.Rounded.Favorite, compactNumber(video.stats.likes))
+                    PreviewStat(Icons.Rounded.ChatBubble, compactNumber(video.stats.comments))
+                    PreviewStat(Icons.Rounded.Share, compactNumber(video.stats.shares))
+                }
+            }
         }
     }
 }
@@ -213,10 +243,13 @@ private fun ResultDetails(
     onShareFile: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+    Column(
+        modifier = modifier.padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         AuthorRow(video)
         Text(
-            video.title,
+            text = video.title,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 4,
@@ -224,56 +257,82 @@ private fun ResultDetails(
         )
 
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             InfoCapsule(Icons.Rounded.Schedule, formatDuration(video.durationSeconds))
-            if (video.region.isNotBlank()) InfoCapsule(Icons.Rounded.Public, video.region)
+            if (video.region.isNotBlank()) {
+                InfoCapsule(Icons.Rounded.Public, video.region)
+            }
             InfoCapsule(Icons.Rounded.VideoLibrary, "Video y audio")
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
         DownloadAction(
-            "Guardar video",
-            "Mejor calidad disponible",
-            Icons.Rounded.Download,
-            state.downloading == MediaType.VIDEO,
-            state.downloadProgress,
-            video.videoUrl.isNotBlank() && state.downloading == null,
-            true,
-            onDownloadVideo,
+            title = "Guardar video",
+            subtitle = "Mejor calidad disponible",
+            icon = Icons.Rounded.Download,
+            isLoading = state.downloading == MediaType.VIDEO,
+            progress = state.downloadProgress,
+            enabled = video.videoUrl.isNotBlank() && state.downloading == null,
+            primary = true,
+            onClick = onDownloadVideo,
         )
+
         DownloadAction(
-            "Guardar audio",
-            "Solo la pista de audio",
-            Icons.Rounded.MusicNote,
-            state.downloading == MediaType.AUDIO,
-            state.downloadProgress,
-            video.audioUrl.isNotBlank() && state.downloading == null,
-            false,
-            onDownloadAudio,
+            title = "Guardar audio",
+            subtitle = "Solo la pista de audio",
+            icon = Icons.Rounded.MusicNote,
+            isLoading = state.downloading == MediaType.AUDIO,
+            progress = state.downloadProgress,
+            enabled = video.audioUrl.isNotBlank() && state.downloading == null,
+            primary = false,
+            onClick = onDownloadAudio,
         )
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth < 330.dp) {
+            if (maxWidth < 340.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryAction("Copiar", Icons.Rounded.ContentCopy, onCopyLink, Modifier.fillMaxWidth())
-                    SecondaryAction("Abrir original", Icons.AutoMirrored.Rounded.OpenInNew, onOpenOriginal, Modifier.fillMaxWidth())
+                    SecondaryAction(
+                        text = "Copiar enlace",
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = onCopyLink,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SecondaryAction(
+                        text = "Abrir original",
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        onClick = onOpenOriginal,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryAction("Copiar", Icons.Rounded.ContentCopy, onCopyLink, Modifier.weight(1f))
-                    SecondaryAction("Abrir original", Icons.AutoMirrored.Rounded.OpenInNew, onOpenOriginal, Modifier.weight(1f))
+                    SecondaryAction(
+                        text = "Copiar",
+                        icon = Icons.Rounded.ContentCopy,
+                        onClick = onCopyLink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecondaryAction(
+                        text = "Abrir original",
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        onClick = onOpenOriginal,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
 
         if (onShareFile != null) {
             SecondaryAction(
-                "Compartir archivo guardado",
-                Icons.Rounded.Share,
-                onShareFile,
-                Modifier.fillMaxWidth(),
+                text = "Compartir archivo guardado",
+                icon = Icons.Rounded.Share,
+                onClick = onShareFile,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -281,19 +340,47 @@ private fun ResultDetails(
 
 @Composable
 private fun AuthorRow(video: VideoData) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
         ) {
-            Text(initials(video.author.nickname), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            if (video.author.avatarUrl.isNotBlank()) {
-                RemoteImage(video.author.avatarUrl, null, Modifier.fillMaxSize(), ContentScale.Crop)
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    initials(video.author.nickname),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                if (video.author.avatarUrl.isNotBlank()) {
+                    RemoteImage(
+                        url = video.author.avatarUrl,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
             }
         }
+
         Column(Modifier.weight(1f)) {
-            Text(video.author.nickname, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("@${video.author.uniqueId}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                video.author.nickname,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "@${video.author.uniqueId}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -309,65 +396,103 @@ private fun DownloadAction(
     primary: Boolean,
     onClick: () -> Unit,
 ) {
-    val container = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val contentColor = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val active = enabled || isLoading
+    val container = when {
+        !active -> MaterialTheme.colorScheme.surfaceVariant
+        primary -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val contentColor = when {
+        !active -> MaterialTheme.colorScheme.onSurfaceVariant
+        primary -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(17.dp))
-                .background(container.copy(alpha = if (enabled) 1f else 0.50f))
                 .semantics { role = Role.Button }
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .clickable(enabled = enabled, onClick = onClick),
+            shape = RoundedCornerShape(14.dp),
+            color = container,
         ) {
-            if (isLoading) {
-                CircularProgressIndicator(Modifier.size(22.dp), color = contentColor, strokeWidth = 2.4.dp)
-            } else {
-                Icon(icon, null, tint = contentColor, modifier = Modifier.size(22.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, color = contentColor, style = MaterialTheme.typography.labelLarge)
-                Text(
-                    if (isLoading && progress != null) "$progress%" else subtitle,
-                    color = contentColor.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = contentColor,
+                        strokeWidth = 2.4.dp,
+                    )
+                } else {
+                    Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(22.dp))
+                }
+
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = contentColor, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = if (isLoading && progress != null) "$progress%" else subtitle,
+                        color = contentColor,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
+
         if (isLoading && progress != null) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(CircleShape),
             )
         }
     }
 }
 
 @Composable
-private fun SecondaryAction(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .clip(RoundedCornerShape(15.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+private fun SecondaryAction(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
             .semantics { role = Role.Button }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(13.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        Icon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(7.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
     }
 }
 
 @Composable
 private fun PreviewStat(icon: ImageVector, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
         Text(value, color = Color.White, style = MaterialTheme.typography.labelMedium)
     }
 }

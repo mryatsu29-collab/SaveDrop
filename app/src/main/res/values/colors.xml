@@ -1,5 +1,7 @@
 <resources>
-    <color name="savedrop_blue">#0A84FF</color>
-    <color name="savedrop_splash">#EEF4FA</color>
-    <color name="savedrop_splash_dark">#07111F</color>
+    <color name="savedrop_blue">#2563EB</color>
+    <color name="savedrop_surface">#FFFFFF</color>
+    <color name="savedrop_background">#F5F7FA</color>
+    <color name="savedrop_splash">#F5F7FA</color>
+    <color name="savedrop_splash_dark">#0D1117</color>
 </resources>
