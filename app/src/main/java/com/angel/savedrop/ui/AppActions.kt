@@ -79,9 +79,14 @@ internal fun compactNumber(value: Long): String {
 
 internal fun formatDuration(totalSeconds: Int): String {
     if (totalSeconds <= 0) return "Duración variable"
-    val minutes = totalSeconds / 60
+    val hours = totalSeconds / 3_600
+    val minutes = (totalSeconds % 3_600) / 60
     val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
 }
 
 internal fun initials(value: String): String {

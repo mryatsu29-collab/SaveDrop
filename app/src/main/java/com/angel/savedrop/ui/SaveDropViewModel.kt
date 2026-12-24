@@ -8,6 +8,7 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -22,6 +23,7 @@ import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.SocialVideoApi
 import com.angel.savedrop.data.ThemeMode
+import com.angel.savedrop.performance.DevicePerformance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,9 +41,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class SaveDropViewModel(application: Application) : AndroidViewModel(application) {
+    private val performance = DevicePerformance.initialize(application)
     private val api = SocialVideoApi()
     private val historyStore = HistoryStore(application)
-    private val workManager = WorkManager.getInstance(application)
+    private val workManager by lazy(LazyThreadSafetyMode.NONE) { WorkManager.getInstance(application) }
 
     private var analysisJob: Job? = null
     private var analysisGeneration = 0L
@@ -61,7 +64,6 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     val activeDownloads: StateFlow<Map<String, Int?>> = _activeDownloads.asStateFlow()
 
     init {
-        workManager.pruneWork()
         viewModelScope.launch(Dispatchers.IO) {
             val storedHistory = historyStore.loadHistory()
             if (storedHistory.isNotEmpty()) {
@@ -70,7 +72,11 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        observeAllDownloads()
+        viewModelScope.launch {
+            // Keep first-frame work off the startup critical path on mid-range devices.
+            delay(if (performance.isLowRam) 260L else 140L)
+            observeAllDownloads()
+        }
     }
 
     fun updateUrl(value: String) {
@@ -190,7 +196,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 if (generation != analysisGeneration) return@launch
                 _uiState.update {
                     it.copy(
@@ -206,7 +212,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun fetchVideoReliably(normalizedUrl: String, generation: Long): com.angel.savedrop.data.VideoData {
-        var lastError: Throwable? = null
+        var lastError: Exception? = null
 
         for (attempt in 0 until ANALYSIS_ATTEMPTS) {
             if (generation != analysisGeneration) throw CancellationException("Análisis reemplazado")
@@ -233,7 +239,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 lastError = error
                 if (!isRetryableAnalysisError(error)) throw error
             }
@@ -242,7 +248,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         throw lastError ?: IllegalStateException("No se pudo analizar el enlace.")
     }
 
-    private fun isRetryableAnalysisError(error: Throwable): Boolean {
+    private fun isRetryableAnalysisError(error: Exception): Boolean {
         if (error is IOException) return true
         val message = error.message.orEmpty().lowercase()
         if (NON_RETRYABLE_ANALYSIS_MESSAGES.any { token -> message.contains(token) }) return false
@@ -308,7 +314,9 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 lastDownloadedFile = null,
             )
         }
-        workManager.enqueue(request)
+        val uniqueName = DownloadWorkContract.uniqueName(downloadKey)
+        workManager.enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+        scheduleOptimisticQueueReconciliation(downloadKey, uniqueName, request.id)
         return true
     }
 
@@ -454,7 +462,36 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
             else -> Unit
         }
-        workManager.pruneWork()
+    }
+
+    private fun scheduleOptimisticQueueReconciliation(
+        downloadKey: String,
+        uniqueName: String,
+        requestedId: UUID,
+    ) {
+        viewModelScope.launch {
+            delay(2_500L)
+            if (locallyQueuedKeys[downloadKey] != requestedId) return@launch
+
+            val activeInfo = withContext(Dispatchers.IO) {
+                try {
+                    workManager.getWorkInfosForUniqueWork(uniqueName).get()
+                        .firstOrNull { it.state.isActive() }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (activeInfo == null) {
+                locallyQueuedKeys.remove(downloadKey)
+                sessionEnqueuedWorkIds.remove(requestedId)
+                _activeDownloads.update { it - downloadKey }
+            } else if (activeInfo.id != requestedId) {
+                // Existing unique work won the race; track it instead of leaving a phantom entry.
+                locallyQueuedKeys[downloadKey] = activeInfo.id
+                sessionEnqueuedWorkIds.remove(requestedId)
+                sessionEnqueuedWorkIds += activeInfo.id
+            }
+        }
     }
 
     private fun cancelAnalysis() {
@@ -493,7 +530,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private companion object {
         val INVALID_FILE_CHARACTERS = Regex("[^a-zA-Z0-9_-]")
         const val ANALYSIS_ATTEMPTS = 2
-        const val ANALYSIS_ATTEMPT_TIMEOUT_MS = 18_000L
+        const val ANALYSIS_ATTEMPT_TIMEOUT_MS = 16_000L
         const val RETRY_DELAY_MS = 650L
         val NON_RETRYABLE_ANALYSIS_MESSAGES = listOf(
             "privada",

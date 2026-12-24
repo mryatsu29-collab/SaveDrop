@@ -1,10 +1,7 @@
 package com.angel.savedrop.data
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -17,27 +14,26 @@ class TikWmApi : VideoMetadataSource {
         val host = uri.host?.lowercase().orEmpty()
         return host == "tiktok.com" || host.endsWith(".tiktok.com")
     }
-    override suspend fun fetchVideo(sourceUrl: String): VideoData = withContext(Dispatchers.IO) {
+
+    override suspend fun fetchVideo(sourceUrl: String): VideoData = withContext(NetworkDefaults.dispatcher) {
         val encodedUrl = URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8.toString())
         val endpoint = URL("https://www.tikwm.com/api/?url=$encodedUrl")
-        val connection = endpoint.openConnection() as HttpURLConnection
+        val connection = NetworkDefaults.openHttpsConnection(
+            endpoint = endpoint,
+            connectTimeoutMs = 8_000,
+            readTimeoutMs = 12_000,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "Cache-Control" to "no-cache, no-store",
+            ),
+        )
 
         try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 14_000
-            connection.instanceFollowRedirects = true
-            connection.useCaches = false
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6",
-            )
-
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.use { it.readUtf8Limited(MAX_RESPONSE_BYTES) }.orEmpty()
+            val body = stream?.use { input ->
+                with(NetworkDefaults) { input.readUtf8Limited(MAX_RESPONSE_BYTES) }
+            }.orEmpty()
 
             if (status !in 200..299) {
                 throw IllegalStateException("El servicio respondió con un error HTTP $status.")
@@ -55,47 +51,51 @@ class TikWmApi : VideoMetadataSource {
                 ?: throw IllegalStateException("El servicio no devolvió información del video.")
             val authorJson = data.optJSONObject("author") ?: JSONObject()
 
-            val videoUrl = firstNonBlank(
+            val videoUrl = firstSecureUrl(
                 data.optString("hdplay"),
                 data.optString("play"),
                 data.optString("wmplay"),
             )
-            val audioUrl = normalizeRemoteUrl(data.optString("music"))
+            val audioUrl = firstSecureUrl(data.optString("music"))
 
             if (videoUrl.isBlank() && audioUrl.isBlank()) {
-                throw IllegalStateException("El servicio no devolvió archivos descargables para este enlace.")
+                throw IllegalStateException("El servicio no devolvió archivos descargables seguros para este enlace.")
             }
 
             VideoData(
-                id = firstNonBlank(data.optString("id"), data.optString("aweme_id"), System.currentTimeMillis().toString()),
+                id = firstTextNonBlank(
+                    data.optString("id"),
+                    data.optString("aweme_id"),
+                    System.currentTimeMillis().toString(),
+                ),
                 sourceUrl = sourceUrl,
                 title = data.optString("title").trim().ifBlank { "Sin descripción" },
-                coverUrl = firstNonBlank(
+                coverUrl = firstSecureUrl(
                     data.optString("cover"),
                     data.optString("origin_cover"),
                     data.optString("dynamic_cover"),
                 ),
                 videoUrl = videoUrl,
                 audioUrl = audioUrl,
-                durationSeconds = data.optInt("duration", 0),
-                region = data.optString("region"),
+                durationSeconds = data.optInt("duration", 0).coerceAtLeast(0),
+                region = data.optString("region").trim(),
                 author = Author(
-                    nickname = authorJson.optString("nickname").ifBlank { "Creador de TikTok" },
-                    uniqueId = firstNonBlank(
+                    nickname = authorJson.optString("nickname").trim().ifBlank { "Creador de TikTok" },
+                    uniqueId = firstTextNonBlank(
                         authorJson.optString("unique_id"),
                         authorJson.optString("uniqueId"),
                         "usuario",
                     ),
-                    avatarUrl = firstNonBlank(
+                    avatarUrl = firstSecureUrl(
                         authorJson.optString("avatar"),
                         authorJson.optString("avatar_larger"),
                     ),
                 ),
                 stats = VideoStats(
-                    plays = data.optLong("play_count", 0),
-                    likes = data.optLong("digg_count", 0),
-                    comments = data.optLong("comment_count", 0),
-                    shares = data.optLong("share_count", 0),
+                    plays = data.optLong("play_count", 0).coerceAtLeast(0),
+                    likes = data.optLong("digg_count", 0).coerceAtLeast(0),
+                    comments = data.optLong("comment_count", 0).coerceAtLeast(0),
+                    shares = data.optLong("share_count", 0).coerceAtLeast(0),
                 ),
                 platform = SourcePlatform.TIKTOK,
             )
@@ -111,23 +111,26 @@ class TikWmApi : VideoMetadataSource {
         }
 
         val match = URL_PATTERN.find(trimmed)?.value ?: trimmed
-        val cleaned = match.trimEnd(')', ',', '.', ';', '!', '?')
-        val candidate = if (cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)) {
+        val cleaned = match.trimEnd(')', ']', '}', ',', '.', ';', '!', '?')
+        val candidate = if (
+            cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true)
+        ) {
             cleaned
         } else {
             "https://$cleaned"
         }
 
-        val uri = runCatching { URI(candidate) }.getOrNull()
-            ?: throw IllegalArgumentException("Ese enlace no es válido.")
+        val uri = try {
+            URI(candidate)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Ese enlace no es válido.")
+        }
         val host = uri.host?.lowercase().orEmpty()
         val validHost = host == "tiktok.com" || host.endsWith(".tiktok.com")
-        val validScheme = uri.scheme.equals("https", true)
 
-        if (!validHost || !validScheme) {
+        if (!validHost || !uri.scheme.equals("https", true)) {
             throw IllegalArgumentException("Usa un enlace HTTPS válido de TikTok.")
         }
-
         if (uri.userInfo != null) {
             throw IllegalArgumentException("Ese enlace de TikTok contiene credenciales no permitidas.")
         }
@@ -135,35 +138,30 @@ class TikWmApi : VideoMetadataSource {
         return uri.normalize().toASCIIString()
     }
 
-    private fun firstNonBlank(vararg values: String): String {
-        return values.firstOrNull { it.isNotBlank() }?.let(::normalizeRemoteUrl).orEmpty()
+    private fun firstTextNonBlank(vararg values: String): String {
+        return values.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
     }
 
-    private fun normalizeRemoteUrl(value: String): String {
-        return when {
-            value.startsWith("//") -> "https:$value"
-            else -> value
-        }
+    private fun firstSecureUrl(vararg values: String): String {
+        return values.firstNotNullOfOrNull { raw -> secureRemoteUrlOrNull(raw) }.orEmpty()
     }
 
-    private fun InputStream.readUtf8Limited(maxBytes: Int): String {
-        val output = java.io.ByteArrayOutputStream(minOf(maxBytes, 32 * 1024))
-        val buffer = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            val count = read(buffer)
-            if (count < 0) break
-            total += count
-            if (total > maxBytes) {
-                throw IllegalStateException("La respuesta del servicio es demasiado grande.")
-            }
-            output.write(buffer, 0, count)
+    private fun secureRemoteUrlOrNull(value: String): String? {
+        if (value.isBlank()) return null
+        val normalized = if (value.startsWith("//")) "https:$value" else value
+        val uri = try {
+            URI(normalized)
+        } catch (_: Exception) {
+            return null
         }
-        return output.toString(StandardCharsets.UTF_8.name())
+        if (!uri.scheme.equals("https", true) || uri.host.isNullOrBlank() || uri.userInfo != null) {
+            return null
+        }
+        return uri.normalize().toASCIIString()
     }
 
     private companion object {
         val URL_PATTERN = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
-        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+        const val MAX_RESPONSE_BYTES = 1024 * 1024
     }
 }

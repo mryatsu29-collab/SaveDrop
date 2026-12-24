@@ -12,12 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.luminance
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.angel.savedrop.performance.DevicePerformance
 import com.angel.savedrop.ui.SaveDropApp
 import com.angel.savedrop.ui.extractSharedText
 import com.angel.savedrop.ui.SaveDropViewModel
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
 
+        val performance = DevicePerformance.current(this)
         splashScreen.setOnExitAnimationListener { provider ->
             val splashView = provider.view
             val iconView = provider.iconView
@@ -47,11 +49,15 @@ class MainActivity : ComponentActivity() {
             val animation = AnimatorSet().apply {
                 playTogether(
                     ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f),
-                    ObjectAnimator.ofFloat(iconView, View.SCALE_X, 1f, 1.04f),
-                    ObjectAnimator.ofFloat(iconView, View.SCALE_Y, 1f, 1.04f),
+                    ObjectAnimator.ofFloat(iconView, View.SCALE_X, 1f, 1.025f),
+                    ObjectAnimator.ofFloat(iconView, View.SCALE_Y, 1f, 1.025f),
                     ObjectAnimator.ofFloat(iconView, View.TRANSLATION_Y, 0f, -riseDistance),
                 )
-                duration = SPLASH_EXIT_DURATION_MS
+                duration = if (performance.isMediaTek || performance.isLowRam) {
+                    SPLASH_EXIT_MEDIATEK_MS
+                } else {
+                    SPLASH_EXIT_DURATION_MS
+                }
                 interpolator = easing
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
@@ -75,13 +81,14 @@ class MainActivity : ComponentActivity() {
                 val surfaceColor = MaterialTheme.colorScheme.surface
                 val useDarkSystemIcons = surfaceColor.luminance() > 0.5f
 
-                SideEffect {
+                DisposableEffect(useDarkSystemIcons) {
                     window.statusBarColor = android.graphics.Color.TRANSPARENT
                     window.navigationBarColor = android.graphics.Color.TRANSPARENT
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = useDarkSystemIcons
                         isAppearanceLightNavigationBars = useDarkSystemIcons
                     }
+                    onDispose { }
                 }
 
                 SaveDropApp(
@@ -120,6 +127,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val SPLASH_EXIT_DURATION_MS = 280L
+        const val SPLASH_EXIT_DURATION_MS = 260L
+        const val SPLASH_EXIT_MEDIATEK_MS = 220L
     }
 }

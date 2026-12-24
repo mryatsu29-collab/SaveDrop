@@ -93,16 +93,20 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.angel.savedrop.R
+import com.angel.savedrop.data.NetworkDefaults
 import com.angel.savedrop.data.SourcePlatform
 import com.angel.savedrop.data.VideoData
+import com.angel.savedrop.performance.DevicePerformance
 import com.angel.savedrop.ui.compactNumber
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionEasingStandard
+import com.angel.savedrop.ui.theme.motionDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -245,10 +249,11 @@ private fun ActiveVideoPlayer(
     val lifecycleOwner = LocalLifecycleOwner.current
     val hostView = LocalView.current
     val fallbackDurationMs = video.durationSeconds.coerceAtLeast(0) * 1_000L
+    val performance = remember(context) { DevicePerformance.current(context) }
 
-    val player = remember(video.id, video.videoUrl) {
+    val player = remember(video.id, video.videoUrl, performance) {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6")
+            .setUserAgent(NetworkDefaults.USER_AGENT)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(45_000)
             .setAllowCrossProtocolRedirects(false)
@@ -264,17 +269,20 @@ private fun ActiveVideoPlayer(
 
         val mediaSourceFactory = DefaultMediaSourceFactory(context)
             .setDataSourceFactory(httpDataSourceFactory)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                PLAYER_MIN_BUFFER_MS,
-                PLAYER_MAX_BUFFER_MS,
-                PLAYER_START_BUFFER_MS,
-                PLAYER_REBUFFER_MS,
+                performance.playerMinBufferMs,
+                performance.playerMaxBufferMs,
+                performance.playerStartBufferMs,
+                performance.playerRebufferMs,
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         ExoPlayer.Builder(context)
+            .setRenderersFactory(renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .build()
@@ -494,8 +502,8 @@ private fun PlayerCanvas(
 
         AnimatedVisibility(
             visible = controlsAreVisible,
-            enter = fadeIn(tween(MotionFast, easing = MotionEasingStandard)),
-            exit = fadeOut(tween(MotionMedium, easing = MotionEasingStandard)),
+            enter = fadeIn(tween(motionDuration(MotionFast), easing = MotionEasingStandard)),
+            exit = fadeOut(tween(motionDuration(MotionMedium), easing = MotionEasingStandard)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -639,34 +647,6 @@ private fun PlayerControls(
     onSeekingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var positionMs by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
-    var durationMs by remember(player, fallbackDurationMs) { mutableLongStateOf(fallbackDurationMs) }
-    var seeking by remember(player) { mutableStateOf(false) }
-
-    DisposableEffect(player) {
-        onDispose { onSeekingChanged(false) }
-    }
-
-    LaunchedEffect(player, isPlaying, seeking) {
-        while (isActive) {
-            if (!seeking) positionMs = player.currentPosition.coerceAtLeast(0L)
-            val knownDuration = player.duration
-            if (knownDuration != C.TIME_UNSET && knownDuration > 0L) durationMs = knownDuration
-            delay(if (isPlaying) PLAYER_PROGRESS_INTERVAL_MS else PLAYER_IDLE_PROGRESS_INTERVAL_MS)
-        }
-    }
-
-    val safeDuration = durationMs.coerceAtLeast(1L)
-    val targetPosition = positionMs.coerceIn(0L, safeDuration).toFloat()
-    val displayedPosition by animateFloatAsState(
-        targetValue = targetPosition,
-        animationSpec = tween(
-            durationMillis = if (seeking) 0 else PLAYER_PROGRESS_ANIMATION_MS,
-            easing = LinearEasing,
-        ),
-        label = "playerProgress",
-    )
-
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -676,46 +656,15 @@ private fun PlayerControls(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Slider(
-                value = displayedPosition.coerceIn(0f, safeDuration.toFloat()),
-                onValueChange = {
-                    if (!seeking) {
-                        seeking = true
-                        onSeekingChanged(true)
-                        onInteraction()
-                    }
-                    positionMs = it.toLong()
-                },
-                onValueChangeFinished = {
-                    player.seekTo(positionMs)
-                    seeking = false
-                    onSeekingChanged(false)
-                    onInteraction()
-                },
-                valueRange = 0f..safeDuration.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.28f),
-                ),
+            // The high-frequency timeline is isolated from the static buttons so MediaTek/Mali
+            // devices do not recompose the whole controller while the thumb is moving.
+            PlayerTimeline(
+                player = player,
+                fallbackDurationMs = fallbackDurationMs,
+                isPlaying = isPlaying,
+                onInteraction = onInteraction,
+                onSeekingChanged = onSeekingChanged,
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    formatPlayerTime(displayedPosition.toLong()),
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    formatPlayerTime(durationMs),
-                    color = PlayerMutedText,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -724,9 +673,7 @@ private fun PlayerControls(
             ) {
                 IconButton(
                     onClick = {
-                        val next = (player.currentPosition - SEEK_INCREMENT_MS).coerceAtLeast(0L)
-                        player.seekTo(next)
-                        positionMs = next
+                        player.seekTo((player.currentPosition - SEEK_INCREMENT_MS).coerceAtLeast(0L))
                         onInteraction()
                     },
                 ) {
@@ -750,10 +697,10 @@ private fun PlayerControls(
                 }
                 IconButton(
                     onClick = {
-                        val maxPosition = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-                        val next = (player.currentPosition + SEEK_INCREMENT_MS).coerceAtMost(maxPosition)
-                        player.seekTo(next)
-                        positionMs = next
+                        val knownDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                            ?: fallbackDurationMs.takeIf { it > 0L }
+                            ?: Long.MAX_VALUE
+                        player.seekTo((player.currentPosition + SEEK_INCREMENT_MS).coerceAtMost(knownDuration))
                         onInteraction()
                     },
                 ) {
@@ -779,6 +726,85 @@ private fun PlayerControls(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerTimeline(
+    player: ExoPlayer,
+    fallbackDurationMs: Long,
+    isPlaying: Boolean,
+    onInteraction: () -> Unit,
+    onSeekingChanged: (Boolean) -> Unit,
+) {
+    var positionMs by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
+    var durationMs by remember(player, fallbackDurationMs) { mutableLongStateOf(fallbackDurationMs) }
+    var seeking by remember(player) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val performance = remember(context) { DevicePerformance.current(context) }
+
+    DisposableEffect(player) {
+        onDispose { onSeekingChanged(false) }
+    }
+
+    LaunchedEffect(player, isPlaying, seeking) {
+        while (isActive) {
+            if (!seeking) positionMs = player.currentPosition.coerceAtLeast(0L)
+            val knownDuration = player.duration
+            if (knownDuration != C.TIME_UNSET && knownDuration > 0L) durationMs = knownDuration
+            delay(
+                if (isPlaying) performance.playerProgressIntervalMs
+                else performance.playerIdleProgressIntervalMs,
+            )
+        }
+    }
+
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val targetPosition = positionMs.coerceIn(0L, safeDuration).toFloat()
+    val displayedPosition by animateFloatAsState(
+        targetValue = targetPosition,
+        animationSpec = tween(
+            durationMillis = if (seeking) 0 else performance.playerProgressIntervalMs.toInt().coerceAtLeast(320),
+            easing = LinearEasing,
+        ),
+        label = "playerProgress",
+    )
+    val displayedSecond = (displayedPosition / 1_000f).toLong()
+    val durationSecond = durationMs.coerceAtLeast(0L) / 1_000L
+    val positionLabel = remember(displayedSecond) { formatPlayerSeconds(displayedSecond) }
+    val durationLabel = remember(durationSecond) { formatPlayerSeconds(durationSecond) }
+
+    Slider(
+        value = displayedPosition.coerceIn(0f, safeDuration.toFloat()),
+        onValueChange = {
+            if (!seeking) {
+                seeking = true
+                onSeekingChanged(true)
+                onInteraction()
+            }
+            positionMs = it.toLong()
+        },
+        onValueChangeFinished = {
+            player.seekTo(positionMs)
+            seeking = false
+            onSeekingChanged(false)
+            onInteraction()
+        },
+        valueRange = 0f..safeDuration.toFloat(),
+        colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+        ),
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(positionLabel, color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.weight(1f))
+        Text(durationLabel, color = PlayerMutedText, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -817,25 +843,18 @@ private fun PlayerStat(icon: androidx.compose.ui.graphics.vector.ImageVector, va
 }
 
 
-private const val PLAYER_MIN_BUFFER_MS = 3_000
-private const val PLAYER_MAX_BUFFER_MS = 20_000
-private const val PLAYER_START_BUFFER_MS = 700
-private const val PLAYER_REBUFFER_MS = 1_200
 private const val CONTROLS_HIDE_DELAY_MS = 2_800L
-private const val PLAYER_PROGRESS_INTERVAL_MS = 600L
-private const val PLAYER_IDLE_PROGRESS_INTERVAL_MS = 1_500L
-private const val PLAYER_PROGRESS_ANIMATION_MS = 560
 private const val SEEK_INCREMENT_MS = 10_000L
 
-private fun formatPlayerTime(milliseconds: Long): String {
-    if (milliseconds <= 0L) return "0:00"
-    val totalSeconds = milliseconds / 1_000L
+private fun formatPlayerSeconds(totalSeconds: Long): String {
+    if (totalSeconds <= 0L) return "0:00"
     val hours = totalSeconds / 3_600L
     val minutes = (totalSeconds % 3_600L) / 60L
     val seconds = totalSeconds % 60L
+    val paddedSeconds = seconds.toString().padStart(2, '0')
     return if (hours > 0L) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
+        "$hours:${minutes.toString().padStart(2, '0')}:$paddedSeconds"
     } else {
-        "%d:%02d".format(minutes, seconds)
+        "$minutes:$paddedSeconds"
     }
 }

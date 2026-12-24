@@ -9,9 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -78,7 +76,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -114,8 +111,9 @@ import com.angel.savedrop.ui.theme.MotionSlow
 import com.angel.savedrop.ui.theme.MotionEasingEmphasized
 import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
+import com.angel.savedrop.ui.theme.motionDuration
 import com.angel.savedrop.ui.theme.smoothPress
-import kotlinx.coroutines.coroutineScope
+import com.angel.savedrop.ui.theme.smoothSpring
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -126,20 +124,22 @@ fun SaveDropApp(
     viewModel: SaveDropViewModel,
 ) {
     val context = LocalContext.current
+    val fastDuration = motionDuration(MotionFast)
+    val mediumDuration = motionDuration(MotionMedium)
+    val themeCoverDuration = motionDuration(THEME_COVER_MS)
+    val themeRevealDuration = motionDuration(THEME_REVEAL_MS)
+    val resultScrollDelay = motionDuration(280)
+    val themeIconSpring = smoothSpring<Float>(dampingRatio = 0.94f, stiffness = 500f)
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
     val themeTransitionScope = rememberCoroutineScope()
     val themeOverlayAlpha = remember { Animatable(0f) }
-    val themeContentScale = remember { Animatable(1f) }
     var themeOverlayColor by remember { mutableStateOf(if (isDark) CanvasDark else CanvasLight) }
     var isThemeTransitionRunning by remember { mutableStateOf(false) }
 
     val themeIconRotation by animateFloatAsState(
         targetValue = if (isDark) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = 420f,
-        ),
+        animationSpec = themeIconSpring,
         label = "themeIconRotation",
     )
 
@@ -183,7 +183,13 @@ fun SaveDropApp(
     }
     val onSelectRecent = remember(viewModel) { { item: RecentVideo -> viewModel.selectRecent(item) } }
     val onClearHistory = remember(viewModel) { { viewModel.clearHistory() } }
-    val onToggleTheme = remember(viewModel, isDark, themeTransitionScope) {
+    val onToggleTheme = remember(
+        viewModel,
+        isDark,
+        themeTransitionScope,
+        themeCoverDuration,
+        themeRevealDuration,
+    ) {
         {
             if (!isThemeTransitionRunning) {
                 val targetMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK
@@ -195,52 +201,26 @@ fun SaveDropApp(
                     // A single full-window wash covers the complete old interface. It is rendered
                     // as one GPU layer, so cards, text, buttons and the player never animate at
                     // different speeds.
-                    coroutineScope {
-                        launch {
-                            themeOverlayAlpha.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = THEME_COVER_MS,
-                                    easing = MotionEasingStandard,
-                                ),
-                            )
-                        }
-                        launch {
-                            themeContentScale.animateTo(
-                                targetValue = THEME_HIDDEN_SCALE,
-                                animationSpec = tween(
-                                    durationMillis = THEME_COVER_MS,
-                                    easing = MotionEasingStandard,
-                                ),
-                            )
-                        }
-                    }
+                    themeOverlayAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = themeCoverDuration,
+                            easing = MotionEasingStandard,
+                        ),
+                    )
 
                     // The palette swaps only while the wash is fully opaque. After Compose commits
                     // that frame, the new interface is revealed as one synchronized surface.
                     viewModel.setThemeMode(targetMode)
                     withFrameNanos { }
 
-                    coroutineScope {
-                        launch {
-                            themeOverlayAlpha.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(
-                                    durationMillis = THEME_REVEAL_MS,
-                                    easing = MotionEasingEmphasized,
-                                ),
-                            )
-                        }
-                        launch {
-                            themeContentScale.animateTo(
-                                targetValue = 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.9f,
-                                    stiffness = 460f,
-                                ),
-                            )
-                        }
-                    }
+                    themeOverlayAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = themeRevealDuration,
+                            easing = MotionEasingEmphasized,
+                        ),
+                    )
 
                     isThemeTransitionRunning = false
                 }
@@ -270,7 +250,7 @@ fun SaveDropApp(
     val hasFeedback = state.error.isNotBlank() || state.notice.isNotBlank()
     LaunchedEffect(state.video?.id) {
         if (state.video != null) {
-            delay(110L)
+            delay(resultScrollDelay.toLong())
             val resultIndex = RESULT_ITEM_BASE_INDEX + if (hasFeedback) 1 else 0
             listState.animateScrollToItem(resultIndex)
         }
@@ -282,12 +262,7 @@ fun SaveDropApp(
             .background(MaterialTheme.colorScheme.background),
     ) {
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = themeContentScale.value
-                    scaleY = themeContentScale.value
-                },
+            modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
             TopAppBar(
@@ -329,18 +304,15 @@ fun SaveDropApp(
                             AnimatedContent(
                                 targetState = isDark,
                                 transitionSpec = {
-                                    (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+                                    (fadeIn(tween(mediumDuration, easing = MotionEasingStandard)) +
                                         scaleIn(
                                             initialScale = 0.72f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.72f,
-                                                stiffness = 460f,
-                                            ),
+                                            animationSpec = themeIconSpring,
                                         )) togetherWith
-                                        (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+                                        (fadeOut(tween(fastDuration, easing = MotionEasingStandard)) +
                                             scaleOut(
                                                 targetScale = 0.72f,
-                                                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                                                animationSpec = tween(fastDuration, easing = MotionEasingStandard),
                                             ))
                                 },
                                 label = "themeIcon",
@@ -459,60 +431,49 @@ private fun SmoothAppear(
     content: @Composable () -> Unit,
 ) {
     var visible by remember(appearanceKey) { mutableStateOf(false) }
+    val fastDuration = motionDuration(MotionFast)
+    val mediumDuration = motionDuration(MotionMedium)
+    val slowDuration = motionDuration(MotionSlow)
+    val expandSpring = smoothSpring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.95f, stiffness = 410f)
     LaunchedEffect(appearanceKey) { visible = true }
 
     val enterTransition = if (elastic) {
         expandVertically(
             expandFrom = Alignment.Top,
-            animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = 300f,
-            ),
+            animationSpec = expandSpring,
         ) + fadeIn(
             animationSpec = tween(
-                durationMillis = MotionMedium,
-                delayMillis = 45,
+                durationMillis = mediumDuration,
+                delayMillis = 35,
                 easing = MotionEasingStandard,
-            ),
-        ) + scaleIn(
-            initialScale = 0.97f,
-            transformOrigin = TransformOrigin(0.5f, 0f),
-            animationSpec = spring(
-                dampingRatio = 0.84f,
-                stiffness = 330f,
             ),
         )
     } else {
-        fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+        fadeIn(tween(mediumDuration, easing = MotionEasingStandard)) +
             slideInVertically(
                 initialOffsetY = { height -> (height / 12).coerceAtMost(30) },
-                animationSpec = tween(MotionSlow, easing = MotionEasingEmphasized),
+                animationSpec = tween(slowDuration, easing = MotionEasingEmphasized),
             ) +
             scaleIn(
                 initialScale = 0.985f,
-                animationSpec = tween(MotionMedium, easing = MotionEasingEmphasized),
+                animationSpec = tween(mediumDuration, easing = MotionEasingEmphasized),
             )
     }
 
     val exitTransition = if (elastic) {
         shrinkVertically(
             shrinkTowards = Alignment.Top,
-            animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
-        ) + fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
-            scaleOut(
-                targetScale = 0.97f,
-                transformOrigin = TransformOrigin(0.5f, 0f),
-                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
-            )
+            animationSpec = tween(mediumDuration, easing = MotionEasingStandard),
+        ) + fadeOut(tween(fastDuration, easing = MotionEasingStandard))
     } else {
-        fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+        fadeOut(tween(fastDuration, easing = MotionEasingStandard)) +
             slideOutVertically(
                 targetOffsetY = { height -> -(height / 24).coerceAtMost(16) },
-                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                animationSpec = tween(fastDuration, easing = MotionEasingStandard),
             ) +
             scaleOut(
                 targetScale = 0.996f,
-                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                animationSpec = tween(fastDuration, easing = MotionEasingStandard),
             )
     }
 
@@ -778,15 +739,13 @@ private fun SearchPanel(
 
 @Composable
 private fun FeedbackMessage(error: String, notice: String) {
+    val feedbackDuration = motionDuration(190)
     val isError = error.isNotBlank()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = tween(feedbackDuration, easing = MotionEasingEmphasized),
             )
             .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(20.dp),
@@ -830,4 +789,3 @@ private fun FeedbackMessage(error: String, notice: String) {
 private const val RESULT_ITEM_BASE_INDEX = 2
 private const val THEME_COVER_MS = 165
 private const val THEME_REVEAL_MS = 285
-private const val THEME_HIDDEN_SCALE = 0.996f

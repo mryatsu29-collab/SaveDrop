@@ -6,11 +6,59 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class HistoryStore(context: Context) {
-    private val preferences = context.getSharedPreferences("savedrop_preferences", Context.MODE_PRIVATE)
+    private val preferences = context.applicationContext
+        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    fun loadHistory(): List<RecentVideo> {
-        return runCatching {
-            val array = JSONArray(preferences.getString(KEY_HISTORY, "[]") ?: "[]")
+    fun loadHistory(): List<RecentVideo> = synchronized(cacheLock) {
+        cachedHistory?.let { return@synchronized it }
+        parseHistory(preferences.getString(KEY_HISTORY, "[]").orEmpty())
+            .also { cachedHistory = it }
+    }
+
+    fun saveVideo(video: VideoData): List<RecentVideo> = synchronized(cacheLock) {
+        val newItem = RecentVideo(
+            id = video.id,
+            sourceUrl = video.sourceUrl,
+            title = video.title,
+            coverUrl = video.coverUrl,
+            authorName = video.author.nickname,
+            savedAt = System.currentTimeMillis(),
+        )
+
+        val current = cachedHistory ?: parseHistory(preferences.getString(KEY_HISTORY, "[]").orEmpty())
+        val updated = (listOf(newItem) + current.filterNot { it.sourceUrl == newItem.sourceUrl })
+            .take(MAX_HISTORY_ITEMS)
+        writeHistory(updated)
+        cachedHistory = updated
+        updated
+    }
+
+    fun clearHistory() = synchronized(cacheLock) {
+        cachedHistory = emptyList()
+        preferences.edit { remove(KEY_HISTORY) }
+    }
+
+    fun loadThemeMode(): ThemeMode = synchronized(cacheLock) {
+        cachedThemeMode?.let { return@synchronized it }
+        val value = try {
+            ThemeMode.valueOf(
+                preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name,
+            )
+        } catch (_: Exception) {
+            ThemeMode.SYSTEM
+        }
+        cachedThemeMode = value
+        value
+    }
+
+    fun saveThemeMode(mode: ThemeMode) = synchronized(cacheLock) {
+        cachedThemeMode = mode
+        preferences.edit { putString(KEY_THEME, mode.name) }
+    }
+
+    private fun parseHistory(raw: String): List<RecentVideo> {
+        return try {
+            val array = JSONArray(raw.ifBlank { "[]" })
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
@@ -28,37 +76,9 @@ class HistoryStore(context: Context) {
                     )
                 }
             }.distinctBy { it.sourceUrl }.take(MAX_HISTORY_ITEMS)
-        }.getOrDefault(emptyList())
-    }
-
-    fun saveVideo(video: VideoData): List<RecentVideo> {
-        val newItem = RecentVideo(
-            id = video.id,
-            sourceUrl = video.sourceUrl,
-            title = video.title,
-            coverUrl = video.coverUrl,
-            authorName = video.author.nickname,
-            savedAt = System.currentTimeMillis(),
-        )
-
-        val updated = listOf(newItem) + loadHistory().filterNot { it.sourceUrl == newItem.sourceUrl }
-        val limited = updated.take(MAX_HISTORY_ITEMS)
-        writeHistory(limited)
-        return limited
-    }
-
-    fun clearHistory() {
-        preferences.edit { remove(KEY_HISTORY) }
-    }
-
-    fun loadThemeMode(): ThemeMode {
-        return runCatching {
-            ThemeMode.valueOf(preferences.getString(KEY_THEME, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
-        }.getOrDefault(ThemeMode.SYSTEM)
-    }
-
-    fun saveThemeMode(mode: ThemeMode) {
-        preferences.edit { putString(KEY_THEME, mode.name) }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun writeHistory(items: List<RecentVideo>) {
@@ -79,8 +99,17 @@ class HistoryStore(context: Context) {
     }
 
     private companion object {
+        const val PREFERENCES_NAME = "savedrop_preferences"
         const val KEY_HISTORY = "recent_videos"
         const val KEY_THEME = "theme_mode"
         const val MAX_HISTORY_ITEMS = 5
+
+        val cacheLock = Any()
+
+        @Volatile
+        var cachedHistory: List<RecentVideo>? = null
+
+        @Volatile
+        var cachedThemeMode: ThemeMode? = null
     }
 }

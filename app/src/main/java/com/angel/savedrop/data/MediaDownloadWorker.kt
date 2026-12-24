@@ -16,7 +16,10 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.angel.savedrop.MainActivity
 import com.angel.savedrop.R
+import com.angel.savedrop.performance.DevicePerformance
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.IOException
 import kotlin.math.abs
 
@@ -47,6 +50,11 @@ object DownloadWorkContract {
         return "${platform.name}:$safeId:${mediaType.name}"
     }
 
+    fun uniqueName(downloadKey: String): String {
+        val safe = downloadKey.replace(invalidDownloadKeyCharacters, "-").take(96)
+        return "savedrop-download-$safe"
+    }
+
     fun mediaTag(mediaType: MediaType): String = "$TAG_MEDIA_PREFIX${mediaType.name}"
 
     fun keyTag(downloadKey: String): String = "$TAG_KEY_PREFIX$downloadKey"
@@ -58,8 +66,23 @@ object DownloadWorkContract {
     fun mediaTypeFrom(tags: Set<String>): MediaType? {
         val raw = tags.firstOrNull { it.startsWith(TAG_MEDIA_PREFIX) }
             ?.removePrefix(TAG_MEDIA_PREFIX)
-        return raw?.let { runCatching { MediaType.valueOf(it) }.getOrNull() }
+        return raw?.let { value ->
+            try {
+                MediaType.valueOf(value)
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
+}
+
+/** Caps simultaneous file transfers without serializing independent WorkManager jobs. */
+private object DownloadConcurrencyLimiter {
+    private val semaphore by lazy {
+        Semaphore(DevicePerformance.current.maxParallelDownloads)
+    }
+
+    suspend fun <T> run(block: suspend () -> T): T = semaphore.withPermit { block() }
 }
 
 /**
@@ -76,9 +99,11 @@ class MediaDownloadWorker(
         val sourceUrl = inputData.getString(DownloadWorkContract.KEY_SOURCE_URL).orEmpty()
         val baseName = inputData.getString(DownloadWorkContract.KEY_BASE_NAME).orEmpty()
         val fromQuickShare = inputData.getBoolean(DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN, false)
-        val mediaType = runCatching {
+        val mediaType = try {
             MediaType.valueOf(inputData.getString(DownloadWorkContract.KEY_MEDIA_TYPE).orEmpty())
-        }.getOrNull()
+        } catch (_: Exception) {
+            null
+        }
 
         if (remoteUrl.isBlank() || baseName.isBlank() || mediaType == null) {
             return Result.failure(
@@ -90,76 +115,17 @@ class MediaDownloadWorker(
         setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to DownloadWorkContract.UNKNOWN_PROGRESS))
         setForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
 
-        var lastWorkProgress = DownloadWorkContract.UNKNOWN_PROGRESS
-        var lastNotificationProgress = DownloadWorkContract.UNKNOWN_PROGRESS
-        var lastNotificationAt = SystemClock.elapsedRealtime()
-
         return try {
-            val downloader = NativeDownloader(applicationContext)
-
-            suspend fun transfer(url: String): DownloadedFile {
-                return downloader.download(
-                    remoteUrl = url,
-                    baseName = baseName,
-                    mediaType = mediaType,
-                ) { progress ->
-                    val progressCode = progress ?: DownloadWorkContract.UNKNOWN_PROGRESS
-                    if (progressCode != lastWorkProgress) {
-                        lastWorkProgress = progressCode
-                        setProgress(
-                            workDataOf(DownloadWorkContract.KEY_PROGRESS to progressCode),
-                        )
-                    }
-
-                    val now = SystemClock.elapsedRealtime()
-                    val notificationDue = progressCode == 100 ||
-                        (progressCode != lastNotificationProgress &&
-                            (abs(progressCode - lastNotificationProgress) >= NOTIFICATION_PROGRESS_STEP ||
-                                now - lastNotificationAt >= NOTIFICATION_UPDATE_INTERVAL_MS))
-
-                    if (notificationDue) {
-                        lastNotificationProgress = progressCode
-                        lastNotificationAt = now
-                        setForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
-                    }
-                }
+            DownloadConcurrencyLimiter.run {
+                executeTransfer(remoteUrl, sourceUrl, baseName, mediaType, fromQuickShare)
             }
-
-            val file = try {
-                transfer(remoteUrl)
-            } catch (firstError: Throwable) {
-                if (!shouldRefreshDirectUrl(firstError) || sourceUrl.isBlank()) throw firstError
-
-                val refreshedVideo = SocialVideoApi().fetchVideo(sourceUrl, forceRefresh = true)
-                val refreshedUrl = when (mediaType) {
-                    MediaType.VIDEO -> refreshedVideo.videoUrl
-                    MediaType.AUDIO -> refreshedVideo.audioUrl
-                }
-                if (refreshedUrl.isBlank() || refreshedUrl == remoteUrl) throw firstError
-                transfer(refreshedUrl)
-            }
-
-            showFinishedNotification(
-                title = "Descarga completada",
-                message = "${file.fileName} se guardó en Descargas/SaveDrop.",
-                success = true,
-            )
-
-            Result.success(
-                workDataOf(
-                    DownloadWorkContract.KEY_URI to file.uri.toString(),
-                    DownloadWorkContract.KEY_FILE_NAME to file.fileName,
-                    DownloadWorkContract.KEY_MIME_TYPE to file.mimeType,
-                    DownloadWorkContract.KEY_MEDIA_TYPE to mediaType.name,
-                ),
-            )
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             if (error is IOException && runAttemptCount < MAX_NETWORK_RETRIES) {
                 Result.retry()
             } else {
-                val message = error.message?.takeIf { it.isNotBlank() }
+                val message = error.message?.takeIf(String::isNotBlank)
                     ?: "No se pudo guardar el archivo."
                 showFinishedNotification(
                     title = "No se pudo descargar",
@@ -171,13 +137,90 @@ class MediaDownloadWorker(
         }
     }
 
+    private suspend fun executeTransfer(
+        remoteUrl: String,
+        sourceUrl: String,
+        baseName: String,
+        mediaType: MediaType,
+        fromQuickShare: Boolean,
+    ): Result {
+        val profile = DevicePerformance.current(applicationContext)
+        var lastWorkProgress = DownloadWorkContract.UNKNOWN_PROGRESS
+        var lastNotificationProgress = DownloadWorkContract.UNKNOWN_PROGRESS
+        var lastNotificationAt = SystemClock.elapsedRealtime()
+        val downloader = NativeDownloader(applicationContext)
 
-    private fun shouldRefreshDirectUrl(error: Throwable): Boolean {
+        suspend fun transfer(url: String): DownloadedFile {
+            return downloader.download(
+                remoteUrl = url,
+                baseName = baseName,
+                mediaType = mediaType,
+            ) { progress ->
+                val progressCode = progress ?: DownloadWorkContract.UNKNOWN_PROGRESS
+                if (progressCode != lastWorkProgress) {
+                    lastWorkProgress = progressCode
+                    setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to progressCode))
+                }
+
+                val now = SystemClock.elapsedRealtime()
+                val difference = if (lastNotificationProgress < 0 || progressCode < 0) {
+                    Int.MAX_VALUE
+                } else {
+                    abs(progressCode - lastNotificationProgress)
+                }
+                val notificationDue = progressCode == 100 ||
+                    (progressCode != lastNotificationProgress &&
+                        (difference >= profile.notificationProgressStep ||
+                            now - lastNotificationAt >= profile.notificationProgressIntervalMs))
+
+                if (notificationDue) {
+                    lastNotificationProgress = progressCode
+                    lastNotificationAt = now
+                    setForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
+                }
+            }
+        }
+
+        val file = try {
+            transfer(remoteUrl)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (firstError: Exception) {
+            if (!shouldRefreshDirectUrl(firstError) || sourceUrl.isBlank()) throw firstError
+
+            val refreshedVideo = SocialVideoApi().fetchVideo(sourceUrl, forceRefresh = true)
+            val refreshedUrl = when (mediaType) {
+                MediaType.VIDEO -> refreshedVideo.videoUrl
+                MediaType.AUDIO -> refreshedVideo.audioUrl
+            }
+            if (refreshedUrl.isBlank() || refreshedUrl == remoteUrl) throw firstError
+            transfer(refreshedUrl)
+        }
+
+        showFinishedNotification(
+            title = "Descarga completada",
+            message = "${file.fileName} se guardó en Descargas/SaveDrop.",
+            success = true,
+        )
+
+        return Result.success(
+            workDataOf(
+                DownloadWorkContract.KEY_URI to file.uri.toString(),
+                DownloadWorkContract.KEY_FILE_NAME to file.fileName,
+                DownloadWorkContract.KEY_MIME_TYPE to file.mimeType,
+                DownloadWorkContract.KEY_MEDIA_TYPE to mediaType.name,
+            ),
+        )
+    }
+
+    private fun shouldRefreshDirectUrl(error: Exception): Boolean {
         val message = error.message.orEmpty()
         return error is IllegalStateException && (
             message.contains("HTTP 401") ||
                 message.contains("HTTP 403") ||
-                message.contains("HTTP 404")
+                message.contains("HTTP 404") ||
+                message.contains("HTTP 410") ||
+                message.contains("página en lugar", ignoreCase = true)
             )
     }
 
@@ -190,9 +233,8 @@ class MediaDownloadWorker(
         val mediaLabel = mediaLabel(mediaType, sourceUrl)
         val cancelIntent = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
         val channelId = if (fromQuickShare) QUICK_SHARE_CHANNEL_ID else DOWNLOAD_CHANNEL_ID
-        val priority = NotificationCompat.PRIORITY_LOW
 
-        val builder = NotificationCompat.Builder(applicationContext, channelId)
+        val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(R.drawable.ic_notification_download)
             .setColor(BRAND_BLUE)
             .setContentTitle("Descargando $mediaLabel")
@@ -205,11 +247,10 @@ class MediaDownloadWorker(
             .setOngoing(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setPriority(priority)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setProgress(100, progress ?: 0, progress == null)
             .addAction(0, "Cancelar", cancelIntent)
-
-        val notification = builder.build()
+            .build()
 
         return ForegroundInfo(
             foregroundNotificationId(),
@@ -244,9 +285,11 @@ class MediaDownloadWorker(
             .setSilent(!success)
             .build()
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(applicationContext)
                 .notify(completionNotificationId(), notification)
+        } catch (_: Exception) {
+            // Notifications may be disabled; the file result is still returned to the UI.
         }
     }
 
@@ -303,7 +346,5 @@ class MediaDownloadWorker(
         const val FOREGROUND_NOTIFICATION_BASE = 2_200
         const val COMPLETION_NOTIFICATION_BASE = 102_200
         const val MAX_NETWORK_RETRIES = 2
-        const val NOTIFICATION_PROGRESS_STEP = 3
-        const val NOTIFICATION_UPDATE_INTERVAL_MS = 650L
     }
 }

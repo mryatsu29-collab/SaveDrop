@@ -39,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -69,6 +68,7 @@ import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.smoothPress
+import com.angel.savedrop.ui.theme.smoothSpring
 import kotlinx.coroutines.delay
 
 @Composable
@@ -87,6 +87,8 @@ internal fun ResultSection(
     var revealMedia by remember(video.id) { mutableStateOf(false) }
     var revealDetails by remember(video.id) { mutableStateOf(false) }
     val density = LocalDensity.current
+    val mediaSpring = smoothSpring<Float>(dampingRatio = 0.93f, stiffness = 390f)
+    val detailsSpring = smoothSpring<Float>(dampingRatio = 0.94f, stiffness = 410f)
     val mediaOffsetPx = with(density) { 18.dp.toPx() }
     val detailsOffsetPx = with(density) { 24.dp.toPx() }
 
@@ -101,18 +103,12 @@ internal fun ResultSection(
 
     val mediaProgress by animateFloatAsState(
         targetValue = if (revealMedia) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.87f,
-            stiffness = 300f,
-        ),
+        animationSpec = mediaSpring,
         label = "resultMediaReveal",
     )
     val detailsProgress by animateFloatAsState(
         targetValue = if (revealDetails) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 285f,
-        ),
+        animationSpec = detailsSpring,
         label = "resultDetailsReveal",
     )
 

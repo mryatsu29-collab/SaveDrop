@@ -1,0 +1,16 @@
+Lcom/angel/savedrop/SaveDropApplication;
+Lcom/angel/savedrop/MainActivity;
+Lcom/angel/savedrop/ShareDownloadActivity;
+HSPLcom/angel/savedrop/performance/DevicePerformance;->**(**)**
+HSPLcom/angel/savedrop/data/HistoryStore;->**(**)**
+HSPLcom/angel/savedrop/data/SocialVideoApi;->**(**)**
+HSPLcom/angel/savedrop/data/DownloadWorkContract;->**(**)**
+HSPLcom/angel/savedrop/ui/SaveDropViewModel;->**(**)**
+HSPLcom/angel/savedrop/ui/SaveDropAppKt;->**(**)**
+HSPLcom/angel/savedrop/ui/QuickShareSheetKt;->**(**)**
+HSPLcom/angel/savedrop/ui/theme/ThemeKt;->**(**)**
+HSPLcom/angel/savedrop/ui/theme/MotionKt;->**(**)**
+HSPLcom/angel/savedrop/ui/components/LibraryComponentsKt;->**(**)**
+HSPLcom/angel/savedrop/ui/components/ResultComponentsKt;->**(**)**
+HSPLcom/angel/savedrop/ui/components/IntegratedVideoPlayerKt;->**(**)**
+HSPLcom/angel/savedrop/ui/components/RemoteImageKt;->**(**)**

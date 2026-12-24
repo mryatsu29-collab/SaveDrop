@@ -15,6 +15,7 @@ class AppActionsTest {
     fun formatDuration_handlesKnownAndUnknownDurations() {
         assertEquals("Duración variable", formatDuration(0))
         assertEquals("2:05", formatDuration(125))
+        assertEquals("1:01:01", formatDuration(3_661))
     }
 
     @Test
