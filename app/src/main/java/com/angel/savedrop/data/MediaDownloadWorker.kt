@@ -1,5 +1,8 @@
 package com.angel.savedrop.data
 
+import com.angel.savedrop.i18n.localizeNotification
+import com.angel.savedrop.i18n.tr
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,6 +25,8 @@ import com.angel.savedrop.MainActivity
 import com.angel.savedrop.R
 import com.angel.savedrop.performance.DevicePerformance
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.IOException
@@ -119,18 +124,18 @@ class MediaDownloadWorker(
             )
         }
 
-        createNotificationChannels()
-        setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to DownloadWorkContract.UNKNOWN_PROGRESS))
-        setForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
-
         return try {
+            createNotificationChannels()
+            setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to DownloadWorkContract.UNKNOWN_PROGRESS))
+            setForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
             DownloadConcurrencyLimiter.run {
                 executeTransfer(remoteUrl, sourceUrl, baseName, mediaType, fromQuickShare)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (error is IOException && runAttemptCount < MAX_NETWORK_RETRIES) {
+            android.util.Log.e("SaveDropDownload", "Download failed: $id", error)
+            if (shouldRetryDownload(error) && runAttemptCount < MAX_NETWORK_RETRIES) {
                 Result.retry()
             } else {
                 val message = error.message?.takeIf(String::isNotBlank)
@@ -205,13 +210,8 @@ class MediaDownloadWorker(
             transfer(refreshedUrl)
         }
 
-        showFinishedNotification(
-            title = "Descarga completada",
-            message = "${file.fileName} se guardó en Descargas/SaveDrop.",
-            success = true,
-        )
-
-        DownloadHistoryRepository.get(applicationContext).recordCompleted(
+        withContext(Dispatchers.IO) {
+          DownloadHistoryRepository.get(applicationContext).recordCompleted(
             workId = id.toString(),
             sourceUrl = sourceUrl,
             file = file,
@@ -220,6 +220,12 @@ class MediaDownloadWorker(
             coverUrl = inputData.getString(DownloadWorkContract.KEY_COVER_URL).orEmpty(),
             requestedDurationMs = inputData.getLong(DownloadWorkContract.KEY_DURATION_MS, 0L),
             mediaType = mediaType,
+          )
+        }
+        showFinishedNotification(
+            title = "Descarga completada",
+            message = "${file.fileName} se guardó en Descargas/SaveDrop.",
+            success = true,
         )
 
         return Result.success(
@@ -233,6 +239,7 @@ class MediaDownloadWorker(
     }
 
     private fun shouldRefreshDirectUrl(error: Exception): Boolean {
+        if (error is DownloadHttpException) return error.status in setOf(401, 403, 404, 410)
         val message = error.message.orEmpty()
         return error is IllegalStateException && (
             message.contains("HTTP 401") ||
@@ -270,6 +277,7 @@ class MediaDownloadWorker(
             .setProgress(100, progress ?: 0, progress == null)
             .addAction(0, "Cancelar", cancelIntent)
             .build()
+            .let { localizeNotification(applicationContext, it) }
 
         return ForegroundInfo(
             foregroundNotificationId(),
@@ -312,6 +320,7 @@ class MediaDownloadWorker(
             .setColorized(false)
             .setSilent(!success)
             .build()
+            .let { localizeNotification(applicationContext, it) }
 
         try {
             NotificationManagerCompat.from(applicationContext)
@@ -338,19 +347,19 @@ class MediaDownloadWorker(
 
         val regularChannel = NotificationChannel(
             DOWNLOAD_CHANNEL_ID,
-            "Descargas",
+            tr("Descargas"),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Progreso y resultado de las descargas iniciadas dentro de SaveDrop"
+            description = tr("Progreso y resultado de las descargas iniciadas dentro de SaveDrop")
             setShowBadge(false)
         }
 
         val quickShareChannel = NotificationChannel(
             QUICK_SHARE_CHANNEL_ID,
-            "Descargas rápidas",
+            tr("Descargas rápidas"),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Progreso silencioso de descargas iniciadas desde Compartir en TikTok o X"
+            description = tr("Progreso silencioso de descargas iniciadas desde Compartir en TikTok o X")
             enableVibration(false)
             setSound(null, null)
             setShowBadge(false)

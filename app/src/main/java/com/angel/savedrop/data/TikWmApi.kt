@@ -16,9 +16,8 @@ class TikWmApi : VideoMetadataSource {
     }
 
     override suspend fun fetchVideo(sourceUrl: String): VideoData = withContext(NetworkDefaults.dispatcher) {
-        val encodedUrl = URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8.toString())
-        val endpoint = URL("https://www.tikwm.com/api/?url=$encodedUrl")
-        val connection = NetworkDefaults.openHttpsConnection(
+        val endpoint = metadataEndpoint(sourceUrl)
+        NetworkDefaults.withHttpsConnection(
             endpoint = endpoint,
             connectTimeoutMs = 8_000,
             readTimeoutMs = 12_000,
@@ -26,9 +25,7 @@ class TikWmApi : VideoMetadataSource {
                 "Accept" to "application/json",
                 "Cache-Control" to "no-cache, no-store",
             ),
-        )
-
-        try {
+        ) { connection ->
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.use { input ->
@@ -69,7 +66,7 @@ class TikWmApi : VideoMetadataSource {
                     System.currentTimeMillis().toString(),
                 ),
                 sourceUrl = sourceUrl,
-                title = data.optString("title").trim().ifBlank { "Sin descripción" },
+                title = data.optString("title").trim(),
                 coverUrl = firstSecureUrl(
                     data.optString("cover"),
                     data.optString("origin_cover"),
@@ -80,11 +77,11 @@ class TikWmApi : VideoMetadataSource {
                 durationSeconds = data.optInt("duration", 0).coerceAtLeast(0),
                 region = data.optString("region").trim(),
                 author = Author(
-                    nickname = authorJson.optString("nickname").trim().ifBlank { "Creador de TikTok" },
+                    nickname = authorJson.optString("nickname").trim(),
                     uniqueId = firstTextNonBlank(
                         authorJson.optString("unique_id"),
                         authorJson.optString("uniqueId"),
-                        "usuario",
+                        "",
                     ),
                     avatarUrl = firstSecureUrl(
                         authorJson.optString("avatar"),
@@ -99,8 +96,6 @@ class TikWmApi : VideoMetadataSource {
                 ),
                 platform = SourcePlatform.TIKTOK,
             )
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -142,13 +137,23 @@ class TikWmApi : VideoMetadataSource {
         return values.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
     }
 
-    private fun firstSecureUrl(vararg values: String): String {
+    internal fun metadataEndpoint(sourceUrl: String): URL {
+        val encodedUrl = URLEncoder.encode(sourceUrl, StandardCharsets.UTF_8.toString())
+        return URL("https://www.tikwm.com/api/?url=$encodedUrl&hd=1")
+    }
+
+    internal fun firstSecureUrl(vararg values: String): String {
         return values.firstNotNullOfOrNull { raw -> secureRemoteUrlOrNull(raw) }.orEmpty()
     }
 
     private fun secureRemoteUrlOrNull(value: String): String? {
         if (value.isBlank()) return null
-        val normalized = if (value.startsWith("//")) "https:$value" else value
+        val trimmed = value.trim()
+        val normalized = when {
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("/") -> "https://www.tikwm.com$trimmed"
+            else -> trimmed
+        }
         val uri = try {
             URI(normalized)
         } catch (_: Exception) {

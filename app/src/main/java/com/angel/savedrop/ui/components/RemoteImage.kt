@@ -4,8 +4,6 @@ import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,9 +24,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import com.angel.savedrop.data.NetworkDefaults
 import com.angel.savedrop.performance.DevicePerformance
-import com.angel.savedrop.ui.theme.MotionEasingStandard
-import com.angel.savedrop.ui.theme.motionDuration
+import com.angel.savedrop.ui.motion.motionTween
+import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -83,25 +82,32 @@ object RemoteImageCacheController {
 private object RemoteImageLoader {
     private val scope = CoroutineScope(SupervisorJob() + DevicePerformance.imageDispatcher)
     private val networkPermits = Semaphore(DevicePerformance.current.imageParallelism)
-    private val inFlight = mutableMapOf<String, Deferred<Bitmap?>>()
+    private class Request(val task: Deferred<Bitmap?>, var consumers: Int = 0)
+    private val inFlight = mutableMapOf<String, Request>()
 
     suspend fun load(key: String, url: String, requestedSize: IntSize): Bitmap? {
         BitmapMemoryCache.get(key)?.let { return it }
 
-        val task = synchronized(inFlight) {
-            inFlight[key] ?: scope.async {
-                networkPermits.withPermit { loadBitmap(url, requestedSize) }
-            }.also { created ->
-                inFlight[key] = created
-                created.invokeOnCompletion {
-                    synchronized(inFlight) {
-                        if (inFlight[key] === created) inFlight.remove(key)
+        val request = synchronized(inFlight) {
+            inFlight.getOrPut(key) {
+                Request(scope.async {
+                    networkPermits.withPermit {
+                        loadBitmap(url, requestedSize)?.also { BitmapMemoryCache.put(key, it) }
                     }
+                })
+            }.also { it.consumers++ }
+        }
+        return try {
+            request.task.await()
+        } finally {
+            synchronized(inFlight) {
+                request.consumers--
+                if (request.consumers == 0) {
+                    if (inFlight[key] === request) inFlight.remove(key)
+                    request.task.cancel()
                 }
             }
         }
-
-        return task.await()?.also { BitmapMemoryCache.put(key, it) }
     }
 }
 
@@ -120,7 +126,6 @@ fun RemoteImage(
     },
 ) {
     val context = LocalContext.current
-    val fadeDuration = motionDuration(180)
     // Store only a coarse bucket. Animated layout changes no longer write state every frame.
     var sizeBucket by remember(url) { mutableStateOf(IntSize.Zero) }
     val cacheKey = remember(url, sizeBucket) { "$url#${sizeBucket.width}x${sizeBucket.height}" }
@@ -134,10 +139,11 @@ fun RemoteImage(
         bitmap = RemoteImageLoader.load(cacheKey, url, sizeBucket)
     }
 
-    val imageAlpha by animateFloatAsState(
+    val imageAlpha = rememberMotionFloatAsState(
         targetValue = if (bitmap == null) 0f else 1f,
-        animationSpec = tween(fadeDuration, easing = MotionEasingStandard),
-        label = "remoteImageFade",
+        animationSpec = motionTween(durationMillis = 180),
+        initialValue = if (bitmap == null) 0f else 1f,
+        restartKey = cacheKey,
     )
 
     Box(
@@ -153,32 +159,32 @@ fun RemoteImage(
                 contentDescription = contentDescription,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = imageAlpha },
+                    .graphicsLayer { alpha = imageAlpha.value },
                 contentScale = contentScale,
             )
         }
     }
 }
 
-private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
+private suspend fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
     val profile = DevicePerformance.current
     return try {
         val uri = URI(url)
         require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank())
 
-        val connection = NetworkDefaults.openHttpsConnection(
+        NetworkDefaults.withHttpsConnection(
             endpoint = URL(uri.toASCIIString()),
             connectTimeoutMs = 10_000,
             readTimeoutMs = 15_000,
             headers = mapOf("Accept" to "image/avif,image/webp,image/*,*/*;q=0.8"),
-        )
-        try {
-            if (connection.responseCode !in 200..299) return null
+            dispatcher = DevicePerformance.imageDispatcher,
+        ) { connection ->
+            if (connection.responseCode !in 200..299) return@withHttpsConnection null
             val contentType = connection.contentType.orEmpty().lowercase()
-            if (contentType.isNotBlank() && !contentType.startsWith("image/")) return null
+            if (contentType.isNotBlank() && !contentType.startsWith("image/")) return@withHttpsConnection null
 
             val declaredBytes = connection.contentLengthLong
-            if (declaredBytes > profile.maxImageBytes) return null
+            if (declaredBytes > profile.maxImageBytes) return@withHttpsConnection null
 
             val bytes = connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream(
@@ -193,7 +199,7 @@ private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    if (total > profile.maxImageBytes) return null
+                    if (total > profile.maxImageBytes) return@withHttpsConnection null
                     output.write(buffer, 0, count)
                 }
                 output.toByteArray()
@@ -201,7 +207,7 @@ private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withHttpsConnection null
 
             val options = BitmapFactory.Options().apply {
                 inSampleSize = calculateInSampleSize(bounds, requestedSize)
@@ -216,9 +222,9 @@ private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                 ?.let { decoded -> scaleDownToCover(decoded, requestedSize) }
-        } finally {
-            connection.disconnect()
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         null
     }
@@ -240,10 +246,17 @@ private fun scaleDownToCover(bitmap: Bitmap, requestedSize: IntSize): Bitmap {
 }
 
 private fun calculateInSampleSize(bounds: BitmapFactory.Options, requestedSize: IntSize): Int {
+    return safeImageSampleSize(bounds.outWidth, bounds.outHeight, requestedSize.width, requestedSize.height)
+}
+
+/** Bound decoded memory even for tiny compressed images with extreme aspect ratios. */
+internal fun safeImageSampleSize(width: Int, height: Int, targetWidth: Int, targetHeight: Int): Int {
     var sample = 1
     while (
-        bounds.outWidth / (sample * 2) >= requestedSize.width &&
-        bounds.outHeight / (sample * 2) >= requestedSize.height
+        (width / (sample * 2) >= targetWidth.coerceAtLeast(1) &&
+            height / (sample * 2) >= targetHeight.coerceAtLeast(1)) ||
+        width.toLong() / sample * (height.toLong() / sample) > 4_194_304L ||
+        maxOf(width, height) / sample > 4096
     ) {
         sample *= 2
     }

@@ -134,7 +134,7 @@ class DownloadHistoryRepository private constructor(context: Context) {
             put(COL_DISPLAY_NAME, metadata.displayName)
             put(COL_MIME_TYPE, metadata.mimeType)
             put(COL_TITLE, title.ifBlank { metadata.displayName })
-            put(COL_AUTHOR, authorName.ifBlank { "Creador" })
+            put(COL_AUTHOR, authorName)
             put(COL_COVER_URL, coverUrl)
             put(COL_DOWNLOADED_AT, System.currentTimeMillis())
             put(COL_DURATION_MS, metadata.durationMs)
@@ -243,6 +243,7 @@ class DownloadHistoryRepository private constructor(context: Context) {
         val selected = queryByIds(ids)
         var deleted = 0
         var failed = 0
+        val removedIds = mutableListOf<Long>()
         selected.forEach { record ->
             if (record.mediaUri.isBlank()) {
                 failed++
@@ -251,12 +252,15 @@ class DownloadHistoryRepository private constructor(context: Context) {
             val removed = runCatching {
                 contentResolver.delete(record.mediaUri.toUri(), null, null) > 0
             }.getOrDefault(false)
-            if (removed) deleted++ else failed++
+            if (removed) {
+                deleted++
+                removedIds += record.id
+            } else failed++
         }
         if (removeRecords) {
-            removeRecords(ids)
-        } else if (selected.isNotEmpty()) {
-            markMissing(selected.map { it.id })
+            removeRecords(removedIds)
+        } else if (removedIds.isNotEmpty()) {
+            markMissing(removedIds)
         }
         return DeleteResult(deleted, failed)
     }
@@ -456,7 +460,7 @@ class DownloadHistoryRepository private constructor(context: Context) {
                 collection,
                 projection,
                 "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-                arrayOf("Download/SaveDrop%"),
+                arrayOf(com.angel.savedrop.environment.VariantAccess.historyPathPattern),
                 "${MediaStore.MediaColumns.DATE_ADDED} DESC",
             ) ?: return@runCatching false
             cursor.use {

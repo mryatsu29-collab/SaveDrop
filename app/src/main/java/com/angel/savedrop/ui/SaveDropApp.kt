@@ -1,26 +1,16 @@
 package com.angel.savedrop.ui
 
+import com.angel.savedrop.i18n.tr
+import com.angel.savedrop.i18n.localizedMessage
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -55,7 +46,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,11 +57,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,37 +91,49 @@ import com.angel.savedrop.ui.components.Footer
 import com.angel.savedrop.ui.components.InfoCapsule
 import com.angel.savedrop.ui.components.PrivacyNote
 import com.angel.savedrop.ui.components.ResultSection
+import com.angel.savedrop.ui.motion.MotionTokens
+import com.angel.savedrop.ui.motion.MotionAnimatedContent
+import com.angel.savedrop.ui.motion.MotionContentStyle
+import com.angel.savedrop.ui.motion.MotionTransitionState
+import com.angel.savedrop.ui.motion.MotionValue
+import com.angel.savedrop.ui.motion.MotionVisibility
+import com.angel.savedrop.ui.motion.MotionVisibilityStyle
+import com.angel.savedrop.ui.motion.motionPress
+import com.angel.savedrop.ui.motion.motionSpring
+import com.angel.savedrop.ui.motion.motionTween
+import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
+import com.angel.savedrop.ui.motion.rememberMotionValue
+import com.angel.savedrop.ui.theme.LocalBackdropBlurState
 import com.angel.savedrop.ui.theme.backdropBlur
-import com.angel.savedrop.ui.theme.MotionFast
-import com.angel.savedrop.ui.theme.MotionMedium
-import com.angel.savedrop.ui.theme.MotionSlow
-import com.angel.savedrop.ui.theme.MotionEasingEmphasized
-import com.angel.savedrop.ui.theme.MotionEasingStandard
+import com.angel.savedrop.ui.theme.backdropBlurSource
 import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
-import com.angel.savedrop.ui.theme.motionDuration
-import com.angel.savedrop.ui.theme.smoothPress
-import com.angel.savedrop.ui.theme.smoothSpring
-import kotlinx.coroutines.delay
+import com.angel.savedrop.ui.theme.rememberAppBackdropBlurState
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaveDropApp(
     state: AppUiState,
     viewModel: SaveDropViewModel,
 ) {
+    val backdropState = rememberAppBackdropBlurState()
+    CompositionLocalProvider(LocalBackdropBlurState provides backdropState) {
+        SaveDropAppContent(state = state, viewModel = viewModel)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SaveDropAppContent(
+    state: AppUiState,
+    viewModel: SaveDropViewModel,
+) {
     val context = LocalContext.current
-    val fastDuration = motionDuration(MotionFast)
-    val mediumDuration = motionDuration(MotionMedium)
-    val resultScrollDelay = motionDuration(280)
-    val themeIconSpring = smoothSpring<Float>(dampingRatio = 0.94f, stiffness = 500f)
+    val backdropState = checkNotNull(LocalBackdropBlurState.current)
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
+    val resultScrollProgress = rememberMotionValue(0f)
 
-    val themeIconRotation by animateFloatAsState(
-        targetValue = if (isDark) 180f else 0f,
-        animationSpec = themeIconSpring,
-        label = "themeIconRotation",
-    )
 
     var pendingDownloadPermission by remember { mutableStateOf<MediaType?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -174,7 +179,7 @@ fun SaveDropApp(
             shareText(
                 context = context,
                 subject = "SaveDrop",
-                text = "SaveDrop — guarda videos de TikTok y X directamente en tu teléfono.",
+                text = tr("SaveDrop — guarda videos de TikTok y X directamente en tu teléfono."),
             )
         }
     }
@@ -190,11 +195,16 @@ fun SaveDropApp(
     }
 
     val hasFeedback = state.error.isNotBlank() || state.notice.isNotBlank()
+    var lastScrolledVideo by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(state.video?.id) {
-        if (state.video != null) {
-            delay(resultScrollDelay.toLong())
+        if (state.video != null && lastScrolledVideo != state.video.id) {
+            lastScrolledVideo = state.video.id
             val resultIndex = RESULT_ITEM_BASE_INDEX + if (hasFeedback) 1 else 0
-            listState.animateScrollToItem(resultIndex)
+            motionScrollToItem(
+                state = listState,
+                index = resultIndex,
+                progress = resultScrollProgress,
+            )
         }
     }
 
@@ -210,8 +220,9 @@ fun SaveDropApp(
             TopAppBar(
                 modifier = Modifier.backdropBlur(
                     shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
-                    blurRadius = 18.dp,
+                    blurRadius = 12.dp,
                     showBorder = false,
+                    glassEnabled = true,
                 ),
                 title = {
                     Row(
@@ -230,7 +241,7 @@ fun SaveDropApp(
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "Descargas simples",
+                                text = tr("Descargas simples"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -238,41 +249,16 @@ fun SaveDropApp(
                     }
                 },
                 actions = {
-                    FilledTonalIconButton(
-                        onClick = onToggleTheme,
-                    ) {
-                        Box(
-                            modifier = Modifier.graphicsLayer {
-                                rotationZ = themeIconRotation
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AnimatedContent(
-                                targetState = isDark,
-                                transitionSpec = {
-                                    (fadeIn(tween(mediumDuration, easing = MotionEasingStandard)) +
-                                        scaleIn(
-                                            initialScale = 0.72f,
-                                            animationSpec = themeIconSpring,
-                                        )) togetherWith
-                                        (fadeOut(tween(fastDuration, easing = MotionEasingStandard)) +
-                                            scaleOut(
-                                                targetScale = 0.72f,
-                                                animationSpec = tween(fastDuration, easing = MotionEasingStandard),
-                                            ))
-                                },
-                                label = "themeIcon",
-                            ) { dark ->
-                                Icon(
-                                    imageVector = if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = if (dark) "Usar tema claro" else "Usar tema oscuro",
-                                )
-                            }
-                        }
-                    }
+                    ThemeToggleButton(isDark, onToggleTheme)
                     Spacer(Modifier.width(4.dp))
-                    FilledTonalIconButton(onClick = onShareApp) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Compartir SaveDrop")
+                    IconButton(
+                        onClick = onShareApp,
+                        modifier = Modifier.backdropBlur(
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            blurRadius = 10.dp,
+                        ),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = tr("Compartir SaveDrop"))
                     }
                     Spacer(Modifier.width(8.dp))
                 },
@@ -288,22 +274,24 @@ fun SaveDropApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .backdropBlurSource(backdropState, key = "home-content", enabled = true),
             contentAlignment = Alignment.TopCenter,
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .widthIn(max = 760.dp)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 24.dp,
-                    bottom = 126.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
+            CompositionLocalProvider(LocalBackdropBlurState provides null) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 24.dp,
+                        bottom = 126.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
                 item(key = "hero", contentType = "static") { Hero() }
 
                 item(key = "search", contentType = "search") {
@@ -321,7 +309,7 @@ fun SaveDropApp(
                 if (hasFeedback) {
                     item(key = "feedback", contentType = "feedback") {
                         SmoothAppear(appearanceKey = if (state.error.isNotBlank()) "error" else "notice") {
-                            FeedbackMessage(error = state.error, notice = state.notice)
+                            FeedbackMessage(error = localizedMessage(state.error, unknownError = true), notice = localizedMessage(state.notice))
                         }
                     }
                 }
@@ -345,10 +333,60 @@ fun SaveDropApp(
 
                 item(key = "privacy", contentType = "static") { PrivacyNote() }
                 item(key = "footer", contentType = "static") { Footer() }
+                }
             }
         }
         }
 
+    }
+}
+
+/**
+ * AndroidX drives the progress; LazyList only consumes the resulting pixel deltas. Starting one
+ * item before a distant result bounds the animated work and avoids traversing every intermediate
+ * item on long lists.
+ */
+private suspend fun motionScrollToItem(
+    state: LazyListState,
+    index: Int,
+    progress: MotionValue,
+) {
+    var target = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (target == null) {
+        state.scrollToItem((index - 1).coerceAtLeast(0))
+        withFrameNanos { }
+        target = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    }
+    if (target == null) {
+        state.scrollToItem(index)
+        return
+    }
+
+    val distance = (target.offset - state.layoutInfo.viewportStartOffset).toFloat()
+    if (kotlin.math.abs(distance) < 0.5f) return
+
+    progress.snapTo(0f)
+    var applied = 0f
+    state.scroll {
+    coroutineScope {
+        val animation = launch {
+            progress.animateTo(
+                target = 1f,
+                spec = motionTween(
+                    durationMillis = MotionTokens.Emphasized,
+                    easing = com.angel.savedrop.ui.motion.MotionCurve.DECELERATE,
+                ),
+            )
+        }
+        while (animation.isActive) {
+            withFrameNanos { }
+            val requested = distance * progress.value
+            scrollBy(requested - applied)
+            applied = requested
+        }
+        animation.join()
+    }
+    scrollBy(distance - applied)
     }
 }
 
@@ -358,64 +396,33 @@ private fun SmoothAppear(
     elastic: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    var visible by remember(appearanceKey) { mutableStateOf(false) }
-    val fastDuration = motionDuration(MotionFast)
-    val mediumDuration = motionDuration(MotionMedium)
-    val slowDuration = motionDuration(MotionSlow)
-    val expandSpring = smoothSpring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.95f, stiffness = 410f)
-    LaunchedEffect(appearanceKey) { visible = true }
-
-    val enterTransition = if (elastic) {
-        expandVertically(
-            expandFrom = Alignment.Top,
-            animationSpec = expandSpring,
-        ) + fadeIn(
-            animationSpec = tween(
-                durationMillis = mediumDuration,
-                delayMillis = 35,
-                easing = MotionEasingStandard,
-            ),
-        )
-    } else {
-        fadeIn(tween(mediumDuration, easing = MotionEasingStandard)) +
-            slideInVertically(
-                initialOffsetY = { height -> (height / 12).coerceAtMost(30) },
-                animationSpec = tween(slowDuration, easing = MotionEasingEmphasized),
-            ) +
-            scaleIn(
-                initialScale = 0.985f,
-                animationSpec = tween(mediumDuration, easing = MotionEasingEmphasized),
-            )
+    val visibility = remember(appearanceKey) {
+        MotionTransitionState(false).apply { targetState = true }
     }
-
-    val exitTransition = if (elastic) {
-        shrinkVertically(
-            shrinkTowards = Alignment.Top,
-            animationSpec = tween(mediumDuration, easing = MotionEasingStandard),
-        ) + fadeOut(tween(fastDuration, easing = MotionEasingStandard))
-    } else {
-        fadeOut(tween(fastDuration, easing = MotionEasingStandard)) +
-            slideOutVertically(
-                targetOffsetY = { height -> -(height / 24).coerceAtMost(16) },
-                animationSpec = tween(fastDuration, easing = MotionEasingStandard),
-            ) +
-            scaleOut(
-                targetScale = 0.996f,
-                animationSpec = tween(fastDuration, easing = MotionEasingStandard),
-            )
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = enterTransition,
-        exit = exitTransition,
+    MotionVisibility(
+        visibleState = visibility,
+        style = MotionVisibilityStyle(
+            enterSpec = if (elastic) {
+                motionSpring<Float>()
+            } else {
+                motionTween(
+                    durationMillis = MotionTokens.Emphasized,
+                    easing = MotionTokens.EmphasizedEasing,
+                )
+            },
+            exitSpec = motionTween(MotionTokens.Exit),
+            enterScale = if (elastic) 0.95f else 0.985f,
+            exitScale = if (elastic) 0.99f else 0.996f,
+            enterOffsetYFraction = if (elastic) 1f / 14f else 1f / 12f,
+            exitOffsetYFraction = -1f / 24f,
+        ),
     ) {
         content()
     }
 }
 
 @Composable
-private fun ResultSectionHost(
+internal fun ResultSectionHost(
     video: VideoData,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
@@ -486,12 +493,12 @@ private fun Hero() {
                     )
                 }
                 Text(
-                    text = "Guarda videos sin complicarte.",
+                    text = tr("Guarda videos sin complicarte."),
                     style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    text = "Comparte el video o pega su enlace. SaveDrop lo prepara y continúa descargando aunque cierres la app.",
+                    text = tr("Comparte el video o pega su enlace. SaveDrop lo prepara y continúa descargando aunque cierres la app."),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                 )
@@ -545,9 +552,9 @@ private fun SearchPanel(
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Nuevo enlace", style = MaterialTheme.typography.titleLarge)
+                    Text(tr("Nuevo enlace"), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Pega un enlace o comparte el video directamente a SaveDrop.",
+                        tr("Pega un enlace o comparte el video directamente a SaveDrop."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -559,28 +566,24 @@ private fun SearchPanel(
                 onValueChange = onUrlChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics { contentDescription = "Enlace de TikTok o X/Twitter" },
+                    .semantics { contentDescription = tr("Enlace de TikTok o X/Twitter") },
                 enabled = !isLoading,
                 singleLine = true,
                 shape = RoundedCornerShape(18.dp),
                 placeholder = { Text("https://www.tiktok.com/… o https://x.com/…") },
                 leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                 trailingIcon = {
-                    AnimatedContent(
+                    MotionAnimatedContent(
                         targetState = url.isBlank(),
-                        transitionSpec = {
-                            fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith
-                                fadeOut(tween(MotionFast, easing = MotionEasingStandard))
-                        },
-                        label = "urlAction",
+                        style = MotionContentStyle(spec = motionTween(MotionTokens.Quick)),
                     ) { isBlank ->
                         if (isBlank) {
                             IconButton(onClick = onPaste) {
-                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Pegar enlace")
+                                Icon(Icons.Rounded.ContentPaste, contentDescription = tr("Pegar enlace"))
                             }
                         } else {
                             IconButton(onClick = onClear) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Borrar enlace")
+                                Icon(Icons.Rounded.Close, contentDescription = tr("Borrar enlace"))
                             }
                         }
                     }
@@ -607,7 +610,7 @@ private fun SearchPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .smoothPress(analyzeInteraction),
+                    .systemPress(analyzeInteraction),
                 shape = RoundedCornerShape(18.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 interactionSource = analyzeInteraction,
@@ -626,16 +629,7 @@ private fun SearchPanel(
                     },
                 ),
             ) {
-                AnimatedContent(
-                    targetState = isLoading,
-                    transitionSpec = {
-                        (fadeIn(tween(MotionFast, easing = MotionEasingStandard)) +
-                            scaleIn(initialScale = 0.98f, animationSpec = tween(MotionFast, easing = MotionEasingEmphasized))) togetherWith
-                            (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
-                                scaleOut(targetScale = 0.98f, animationSpec = tween(MotionFast, easing = MotionEasingStandard)))
-                    },
-                    label = "analyzeButton",
-                ) { loading ->
+                SystemStateTransition(isLoading) { loading ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (loading) {
                             CircularProgressIndicator(
@@ -644,11 +638,11 @@ private fun SearchPanel(
                                 strokeWidth = 2.4.dp,
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text("Analizando…")
+                            Text(tr("Analizando…"))
                         } else {
                             Icon(Icons.Rounded.Search, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Analizar video", fontWeight = FontWeight.Bold)
+                            Text(tr("Analizar video"), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -658,8 +652,8 @@ private fun SearchPanel(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                InfoCapsule(Icons.Rounded.Share, "Compartir directo", Modifier.weight(1f))
-                InfoCapsule(Icons.Rounded.Shield, "Segundo plano", Modifier.weight(1f))
+                InfoCapsule(Icons.Rounded.Share, tr("Compartir directo"), Modifier.weight(1f))
+                InfoCapsule(Icons.Rounded.Shield, tr("Segundo plano"), Modifier.weight(1f))
             }
         }
     }
@@ -667,14 +661,10 @@ private fun SearchPanel(
 
 @Composable
 private fun FeedbackMessage(error: String, notice: String) {
-    val feedbackDuration = motionDuration(190)
     val isError = error.isNotBlank()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = tween(feedbackDuration, easing = MotionEasingEmphasized),
-            )
             .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(20.dp),
         color = if (isError) {
@@ -688,11 +678,7 @@ private fun FeedbackMessage(error: String, notice: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            AnimatedContent(
-                targetState = isError,
-                transitionSpec = { fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith fadeOut(tween(MotionFast, easing = MotionEasingStandard)) },
-                label = "feedbackIcon",
-            ) { errorState ->
+            SystemStateTransition(isError) { errorState ->
                 Icon(
                     imageVector = if (errorState) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,

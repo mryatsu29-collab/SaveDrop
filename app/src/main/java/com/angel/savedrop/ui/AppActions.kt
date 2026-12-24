@@ -1,5 +1,9 @@
 package com.angel.savedrop.ui
 
+import com.angel.savedrop.i18n.tr
+import com.angel.savedrop.i18n.AppLanguages
+import com.angel.savedrop.i18n.formatCompactCount
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,13 +14,23 @@ import java.text.NumberFormat
 import java.util.Locale
 
 internal fun readClipboard(context: Context): String? {
-    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    return manager.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+    return try {
+        val manager = context.getSystemService(ClipboardManager::class.java) ?: return null
+        val clip = manager.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        // coerceToText can synchronously open an external ContentProvider on the UI thread.
+        val item = clip.getItemAt(0)
+        (item.text?.toString() ?: item.uri?.takeIf { it.scheme == "https" }?.toString())
+            ?.take(16_384)
+    } catch (error: Exception) {
+        android.util.Log.w("SaveDropClipboard", "Clipboard unavailable", error)
+        null
+    }
 }
 
 internal fun copyToClipboard(context: Context, value: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    manager.setPrimaryClip(ClipData.newPlainText("Enlace de video", value))
+    manager.setPrimaryClip(ClipData.newPlainText(tr("Enlace de video"), value))
 }
 
 internal fun shareText(context: Context, subject: String, text: String) {
@@ -25,7 +39,7 @@ internal fun shareText(context: Context, subject: String, text: String) {
         putExtra(Intent.EXTRA_SUBJECT, subject)
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    launchChooser(context, intent, "Compartir con", null)
+    launchChooser(context, intent, tr("Compartir con"), null)
 }
 
 internal fun shareDownloadedFile(
@@ -41,7 +55,7 @@ internal fun shareDownloadedFile(
     launchChooser(
         context,
         intent,
-        "Compartir ${file.fileName}",
+        tr("Compartir %1\$s", file.fileName),
         "Android no encontró una aplicación compatible para compartir el archivo.",
         viewModel,
     )
@@ -69,16 +83,11 @@ private fun launchChooser(
 }
 
 internal fun compactNumber(value: Long): String {
-    return when {
-        value >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", value / 1_000_000_000.0)
-        value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0)
-        value >= 1_000 -> String.format(Locale.US, "%.1fK", value / 1_000.0)
-        else -> NumberFormat.getIntegerInstance().format(value)
-    }.replace(".0", "")
+    return formatCompactCount(value, AppLanguages.locale)
 }
 
 internal fun formatDuration(totalSeconds: Int): String {
-    if (totalSeconds <= 0) return "Duración variable"
+    if (totalSeconds <= 0) return tr("Duración variable")
     val hours = totalSeconds / 3_600
     val minutes = (totalSeconds % 3_600) / 60
     val seconds = totalSeconds % 60

@@ -89,7 +89,7 @@ class TwitterVideoApi : VideoMetadataSource {
         throw combinedResolverError(errors)
     }
 
-    private fun fetchFromFxTwitter(parts: TweetParts): VideoData {
+    private suspend fun fetchFromFxTwitter(parts: TweetParts): VideoData {
         val endpoint = URL("https://api.fxtwitter.com/${parts.screenName}/status/${parts.id}")
         val root = getJson(endpoint)
         val code = root.optInt("code", 200)
@@ -115,14 +115,14 @@ class TwitterVideoApi : VideoMetadataSource {
         return VideoData(
             id = ownerTweet.optString("id").ifBlank { resolvedParts.id },
             sourceUrl = canonicalUrl(resolvedParts),
-            title = cleanText(ownerTweet.optString("text")).ifBlank { "Video de X" },
+            title = cleanText(ownerTweet.optString("text")),
             coverUrl = validTwitterImageUrl(video.optString("thumbnail_url")),
             videoUrl = directVideoUrl,
             audioUrl = "",
             durationSeconds = duration.coerceAtLeast(0),
             region = "",
             author = Author(
-                nickname = author.optString("name").trim().ifBlank { "Creador de X" },
+                nickname = author.optString("name").trim(),
                 uniqueId = author.optString("screen_name").trim().ifBlank { resolvedParts.screenName },
                 avatarUrl = validTwitterImageUrl(author.optString("avatar_url")),
             ),
@@ -136,7 +136,7 @@ class TwitterVideoApi : VideoMetadataSource {
         )
     }
 
-    private fun fetchFromVxTwitter(parts: TweetParts): VideoData {
+    private suspend fun fetchFromVxTwitter(parts: TweetParts): VideoData {
         val safeScreenName = parts.screenName.takeIf { SCREEN_NAME_PATTERN.matches(it) } ?: "Twitter"
         val endpoint = URL("https://api.vxtwitter.com/$safeScreenName/status/${parts.id}")
         val root = getJson(endpoint)
@@ -150,14 +150,14 @@ class TwitterVideoApi : VideoMetadataSource {
         return VideoData(
             id = root.optString("tweetID").ifBlank { resolvedParts.id },
             sourceUrl = canonicalUrl(resolvedParts),
-            title = cleanText(root.optString("text")).ifBlank { "Video de X" },
+            title = cleanText(root.optString("text")),
             coverUrl = validTwitterImageUrl(media.optString("thumbnail_url")),
             videoUrl = directVideoUrl,
             audioUrl = "",
             durationSeconds = ((durationMs + 500L) / 1_000L).toInt(),
             region = "",
             author = Author(
-                nickname = root.optString("user_name").trim().ifBlank { "Creador de X" },
+                nickname = root.optString("user_name").trim(),
                 uniqueId = root.optString("user_screen_name").trim().ifBlank { resolvedParts.screenName },
                 avatarUrl = validTwitterImageUrl(root.optString("user_profile_image_url")),
             ),
@@ -218,8 +218,8 @@ class TwitterVideoApi : VideoMetadataSource {
         return null
     }
 
-    private fun getJson(endpoint: URL): JSONObject {
-        val connection = NetworkDefaults.openHttpsConnection(
+    private suspend fun getJson(endpoint: URL): JSONObject {
+        return NetworkDefaults.withHttpsConnection(
             endpoint = endpoint,
             connectTimeoutMs = 6_500,
             readTimeoutMs = 9_000,
@@ -227,8 +227,7 @@ class TwitterVideoApi : VideoMetadataSource {
                 "Accept" to "application/json",
                 "Cache-Control" to "no-cache, no-store",
             ),
-        )
-        try {
+        ) { connection ->
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.use { input ->
@@ -252,9 +251,7 @@ class TwitterVideoApi : VideoMetadataSource {
             if (body.isBlank()) {
                 throw IllegalStateException("El servicio de X/Twitter devolvió una respuesta vacía.")
             }
-            return JSONObject(body)
-        } finally {
-            connection.disconnect()
+            JSONObject(body)
         }
     }
 

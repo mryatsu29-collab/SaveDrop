@@ -77,7 +77,7 @@ object HistoryOrganizer {
             date == today.minusDays(1) -> "Ayer"
             !date.isBefore(today.minusDays(6)) && !date.isAfter(today) -> "Esta semana"
             YearMonth.from(date) == YearMonth.from(today) -> "Este mes"
-            else -> date.format(DateTimeFormatter.ofPattern("MMMM 'de' yyyy", locale))
+            else -> date.format(DateTimeFormatter.ofPattern(if (locale.language == "es") "MMMM 'de' yyyy" else "LLLL yyyy", locale))
                 .replaceFirstChar { it.titlecase(locale) }
         }
     }

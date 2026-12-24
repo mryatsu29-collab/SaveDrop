@@ -46,6 +46,12 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+data class DownloadOutcome(
+    val file: DownloadedFile? = null,
+    val error: String = "",
+    val cancelled: Boolean = false,
+)
+
 class SaveDropViewModel(application: Application) : AndroidViewModel(application) {
     private val performance = DevicePerformance.initialize(application)
     private val api = SocialVideoApi()
@@ -75,10 +81,13 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
     private val _activeDownloads = MutableStateFlow<Map<String, Int?>>(emptyMap())
     val activeDownloads: StateFlow<Map<String, Int?>> = _activeDownloads.asStateFlow()
+    private val _downloadOutcomes = MutableStateFlow<Map<String, DownloadOutcome>>(emptyMap())
+    val downloadOutcomes = _downloadOutcomes.asStateFlow()
     private val _historyState = MutableStateFlow(HistoryUiState())
     val historyState: StateFlow<HistoryUiState> = _historyState.asStateFlow()
 
-    init {
+    fun ensureHistoryLoaded() {
+        if (historyBootstrapJob != null) return
         historyBootstrapJob = viewModelScope.launch {
             val initialized = runCatching {
                 withContext(Dispatchers.IO) { downloadHistory.initialize() }
@@ -111,6 +120,9 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             delay(if (performance.isLowRam) 900L else 520L)
             refreshOneStaleAvailabilityBatch()
         }
+    }
+
+    init {
         viewModelScope.launch {
             // Keep first-frame work off the startup critical path on mid-range devices.
             delay(if (performance.isLowRam) 260L else 140L)
@@ -129,18 +141,25 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             state.copy(
                 url = value,
                 isLoading = false,
+                video = null,
+                lastDownloadedFile = null,
                 error = "",
-                notice = if (cancelledAnalysis) "Análisis cancelado." else state.notice,
+                notice = if (cancelledAnalysis) "Análisis cancelado." else "",
             )
         }
     }
 
     fun pasteUrl(value: String) {
         val cleaned = value.trim()
-        if (cleaned == _uiState.value.url) return
+        val current = _uiState.value
+        if (cleaned == current.url) return
+        if (current.isLoading) cancelAnalysis()
         _uiState.update {
             it.copy(
                 url = cleaned,
+                isLoading = false,
+                video = null,
+                lastDownloadedFile = null,
                 error = "",
                 notice = "Enlace pegado. Ya puedes analizarlo.",
             )
@@ -152,6 +171,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         val normalizedUrl = try {
             api.normalizeUrl(value)
         } catch (error: IllegalArgumentException) {
+            clearUrl()
             showError(error.message.orEmpty())
             return
         }
@@ -302,6 +322,37 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
     /** Queues a transfer. Different videos/media types run in parallel through WorkManager. */
     fun download(mediaType: MediaType, fromQuickShare: Boolean = false): Boolean {
+        return try {
+            enqueueDownload(mediaType, fromQuickShare)
+        } catch (error: Exception) {
+            android.util.Log.e("SaveDropDownload", "Could not enqueue download", error)
+            showError("No se pudo preparar la descarga. Intenta analizar el enlace de nuevo.")
+            false
+        }
+    }
+
+    fun cancelDownload(key: String) {
+        workManager.cancelUniqueWork(DownloadWorkContract.uniqueName(key))
+    }
+
+    fun trackDownload(key: String) {
+        viewModelScope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    workManager.getWorkInfosForUniqueWork(DownloadWorkContract.uniqueName(key))
+                        .get().firstOrNull()
+                }
+                if (info != null) observeWorkCompletion(info.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e("SaveDropDownload", "Could not restore download observer", error)
+                showError("No se pudo consultar el estado de la descarga.")
+            }
+        }
+    }
+
+    private fun enqueueDownload(mediaType: MediaType, fromQuickShare: Boolean): Boolean {
         val current = _uiState.value
         val video = current.video ?: return false
         val downloadKey = DownloadWorkContract.downloadKey(video.platform, video.id, mediaType)
@@ -331,9 +382,9 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     DownloadWorkContract.KEY_MEDIA_TYPE to mediaType.name,
                     DownloadWorkContract.KEY_DOWNLOAD_KEY to downloadKey,
                     DownloadWorkContract.KEY_QUICK_SHARE_ORIGIN to fromQuickShare,
-                    DownloadWorkContract.KEY_TITLE to video.title,
-                    DownloadWorkContract.KEY_AUTHOR_NAME to video.author.nickname,
-                    DownloadWorkContract.KEY_COVER_URL to video.coverUrl,
+                    DownloadWorkContract.KEY_TITLE to video.title.take(512),
+                    DownloadWorkContract.KEY_AUTHOR_NAME to video.author.nickname.take(120),
+                    DownloadWorkContract.KEY_COVER_URL to video.coverUrl.takeIf { it.length <= 2048 }.orEmpty(),
                     DownloadWorkContract.KEY_DURATION_MS to video.durationSeconds.coerceAtLeast(0) * 1_000L,
                 ),
             )
@@ -348,7 +399,24 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             .addTag(DownloadWorkContract.keyTag(downloadKey))
             .build()
 
+        val denied = com.angel.savedrop.environment.VariantAccess.admit(
+            getApplication(), mediaType == MediaType.AUDIO, request.id.toString(),
+        )
+        if (denied != null) {
+            showError(denied)
+            return false
+        }
+        _downloadOutcomes.update { it - downloadKey }
+        val operation = try {
+            workManager.enqueueUniqueWork(
+                DownloadWorkContract.uniqueName(downloadKey), ExistingWorkPolicy.KEEP, request,
+            )
+        } catch (error: Exception) {
+            com.angel.savedrop.environment.VariantAccess.refund(getApplication(), request.id.toString())
+            throw error
+        }
         locallyQueuedKeys[downloadKey] = request.id
+        com.angel.savedrop.environment.VariantAccess.queued(getApplication(), request.id.toString(), baseName, video.title, video.sourceUrl)
         observeWorkCompletion(request.id)
         val optimisticDownloads = _activeDownloads.value + (downloadKey to null)
         _activeDownloads.value = optimisticDownloads
@@ -364,7 +432,22 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             )
         }
         val uniqueName = DownloadWorkContract.uniqueName(downloadKey)
-        workManager.enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { operation.result.get() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e("SaveDropDownload", "Queue persistence failed", error)
+                com.angel.savedrop.environment.VariantAccess.refund(getApplication(), request.id.toString())
+                locallyQueuedKeys.remove(downloadKey)
+                detachCompletionObserver(request.id)
+                _activeDownloads.update { it - downloadKey }
+                _downloadOutcomes.update {
+                    it + (downloadKey to DownloadOutcome(error = "No se pudo registrar la descarga. Reintenta."))
+                }
+            }
+        }
         scheduleOptimisticQueueReconciliation(downloadKey, uniqueName, request.id)
         return true
     }
@@ -409,16 +492,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     downloadHistory.deleteFiles(recordIds, removeRecords)
                 }
             }.onSuccess { result ->
-                val message = buildString {
-                    append("${result.deletedFiles} archivo")
-                    if (result.deletedFiles != 1) append("s")
-                    append(" eliminado")
-                    if (result.deletedFiles != 1) append("s")
-                    if (result.failedFiles > 0) {
-                        append("; ${result.failedFiles} no se pudieron eliminar")
-                    }
-                    append(".")
-                }
+                // Keep an unlocalized message in state; the UI resolves it in the current language.
+                val message = "Archivos eliminados: ${result.deletedFiles}. No eliminados: ${result.failedFiles}."
                 showNotice(message)
                 reloadHistory()
             }.onFailure {
@@ -520,7 +595,14 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
     fun savePlaybackPosition(recordId: Long, positionMs: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            downloadHistory.updatePlaybackPosition(recordId, positionMs)
+            try {
+                downloadHistory.updatePlaybackPosition(recordId, positionMs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.e("SaveDropHistory", "Could not persist playback position", error)
+                showError("No se pudo guardar la posición de reproducción.")
+            }
         }
     }
 
@@ -769,6 +851,22 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun handleFinishedWork(info: WorkInfo, remainingActiveCount: Int) {
+        DownloadWorkContract.downloadKeyFrom(info.tags)?.let { key ->
+            val uri = info.outputData.getString(DownloadWorkContract.KEY_URI)
+            val file = if (info.state == WorkInfo.State.SUCCEEDED && !uri.isNullOrBlank()) {
+                DownloadedFile(uri.toUri(),
+                    info.outputData.getString(DownloadWorkContract.KEY_FILE_NAME).orEmpty(),
+                    info.outputData.getString(DownloadWorkContract.KEY_MIME_TYPE).orEmpty())
+            } else null
+            val outcome = DownloadOutcome(
+                file = file,
+                cancelled = info.state == WorkInfo.State.CANCELLED,
+                error = if (info.state == WorkInfo.State.FAILED) {
+                    info.outputData.getString(DownloadWorkContract.KEY_ERROR) ?: "No se pudo guardar el archivo."
+                } else "",
+            )
+            _downloadOutcomes.update { (it + (key to outcome)).entries.toList().takeLast(64).associate { entry -> entry.toPair() } }
+        }
         when (info.state) {
             WorkInfo.State.SUCCEEDED -> {
                 val uri = info.outputData.getString(DownloadWorkContract.KEY_URI)
@@ -780,8 +878,16 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     null
                 }
                 _uiState.update { state ->
+                    val belongsToCurrentVideo = state.video?.let { video ->
+                        MediaType.entries.any { type ->
+                            DownloadWorkContract.downloadKey(video.platform, video.id, type) ==
+                                DownloadWorkContract.downloadKeyFrom(info.tags)
+                        }
+                    } == true
                     state.copy(
-                        lastDownloadedFile = downloadedFile ?: state.lastDownloadedFile,
+                        lastDownloadedFile = if (belongsToCurrentVideo) {
+                            downloadedFile ?: state.lastDownloadedFile
+                        } else state.lastDownloadedFile,
                         error = if (state.isLoading) state.error else "",
                         notice = if (state.isLoading) {
                             state.notice
@@ -795,7 +901,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
                 // The worker commits its history row before reporting success.
-                reloadHistory()
+                if (historyBootstrapJob != null) reloadHistory()
             }
 
             WorkInfo.State.FAILED -> {

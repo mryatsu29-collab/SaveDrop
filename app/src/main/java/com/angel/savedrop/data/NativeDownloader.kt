@@ -51,17 +51,16 @@ class NativeDownloader(context: Context) : MediaDownloader {
                 put("Origin", "https://x.com")
             }
         }
-        val connection = NetworkDefaults.openHttpsConnection(
+        NetworkDefaults.withHttpsConnection(
             endpoint = URL(uri.toASCIIString()),
             connectTimeoutMs = 20_000,
             readTimeoutMs = 60_000,
             headers = requestHeaders,
-        )
-
-        try {
+            dispatcher = DevicePerformance.downloadDispatcher,
+        ) { connection ->
             val status = connection.responseCode
             if (status !in 200..299) {
-                throw IllegalStateException("No se pudo descargar el archivo (HTTP $status).")
+                throw DownloadHttpException(status)
             }
 
             val reportedMimeType = connection.contentType
@@ -75,15 +74,12 @@ class NativeDownloader(context: Context) : MediaDownloader {
             val extension = extensionFor(mimeType, mediaType)
             val fileName = "$baseName.$extension"
             val totalBytes = connection.contentLengthLong.takeIf { it > 0 }
-            if (totalBytes != null && totalBytes > MAX_DOWNLOAD_BYTES) {
-                throw IllegalStateException("El archivo supera el límite de seguridad de 1 GB.")
-            }
 
             val resolver = appContext.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/SaveDrop/")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/${com.angel.savedrop.environment.VariantAccess.downloadDirectory}/")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
 
@@ -98,17 +94,21 @@ class NativeDownloader(context: Context) : MediaDownloader {
                             var copied = 0L
                             var lastReported = -1
                             var lastReportAt = 0L
+                            com.angel.savedrop.environment.VariantAccess.progress(baseName, 0, totalBytes)
                             onProgress(null)
 
                             while (true) {
                                 coroutineContext.ensureActive()
+                                com.angel.savedrop.environment.VariantAccess.awaitTransfer(baseName)
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                output.write(buffer, 0, count)
-                                copied += count
-                                if (copied > MAX_DOWNLOAD_BYTES) {
-                                    throw IllegalStateException("El archivo supera el límite de seguridad de 1 GB.")
+                                try {
+                                    output.write(buffer, 0, count)
+                                } catch (error: java.io.IOException) {
+                                    throw DownloadStorageException(error)
                                 }
+                                copied += count
+                                com.angel.savedrop.environment.VariantAccess.progress(baseName, copied, totalBytes)
 
                                 val progress = totalBytes?.let { total ->
                                     ((copied * 100L) / total).toInt().coerceIn(0, 100)
@@ -131,7 +131,11 @@ class NativeDownloader(context: Context) : MediaDownloader {
                             if (totalBytes != null && copied < totalBytes) {
                                 throw java.io.IOException("La conexión terminó antes de completar el archivo.")
                             }
-                            output.flush()
+                            try {
+                                output.flush()
+                            } catch (error: java.io.IOException) {
+                                throw DownloadStorageException(error)
+                            }
                         }
                     }
                 } ?: throw IllegalStateException("Android no pudo abrir el archivo de destino.")
@@ -144,11 +148,14 @@ class NativeDownloader(context: Context) : MediaDownloader {
                 onProgress(100)
                 DownloadedFile(destination, fileName, mimeType)
             } catch (error: Throwable) {
-                resolver.delete(destination, null, null)
+                try {
+                    resolver.delete(destination, null, null)
+                } catch (cleanup: Exception) {
+                    error.addSuppressed(cleanup)
+                    android.util.Log.e("SaveDropDownload", "Could not remove partial download", cleanup)
+                }
                 throw error
             }
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -190,7 +197,4 @@ class NativeDownloader(context: Context) : MediaDownloader {
         }
     }
 
-    private companion object {
-        const val MAX_DOWNLOAD_BYTES = 1_073_741_824L
-    }
 }

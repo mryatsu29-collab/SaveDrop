@@ -38,9 +38,6 @@ data class DevicePerformanceProfile(
     val playerRebufferMs: Int,
     val playerProgressIntervalMs: Long,
     val playerIdleProgressIntervalMs: Long,
-    val motionDurationScale: Float,
-    val pressSpringDamping: Float,
-    val pressSpringStiffness: Float,
 )
 
 enum class DeviceTier {
@@ -188,13 +185,6 @@ object DevicePerformance {
                 else -> 600L
             },
             playerIdleProgressIntervalMs = if (tier == DeviceTier.LOW) 2_000L else 1_500L,
-            motionDurationScale = when {
-                tier == DeviceTier.LOW -> 0.90f
-                isMediaTek -> 0.95f
-                else -> 1f
-            },
-            pressSpringDamping = if (isMediaTek || tier == DeviceTier.LOW) 0.94f else 0.9f,
-            pressSpringStiffness = if (isMediaTek || tier == DeviceTier.LOW) 560f else 500f,
         )
     }
 

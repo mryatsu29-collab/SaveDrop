@@ -1,49 +1,164 @@
 package com.angel.savedrop.ui.theme
 
+import com.angel.savedrop.ui.convx.backdrop.backdrops.LayerBackdrop
+import com.angel.savedrop.ui.convx.backdrop.backdrops.rememberLayerBackdrop
+import com.angel.savedrop.ui.convx.backdrop.backdrops.layerBackdrop
+import com.angel.savedrop.ui.convx.backdrop.drawBackdrop
+import com.angel.savedrop.ui.convx.backdrop.effects.blur
+import com.angel.savedrop.ui.convx.backdrop.effects.lens
+import com.angel.savedrop.ui.convx.backdrop.effects.vibrancy
+import com.angel.savedrop.ui.convx.backdrop.highlight.Highlight
+import com.angel.savedrop.ui.convx.backdrop.shadow.Shadow
+import androidx.compose.foundation.shape.CornerBasedShape
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import androidx.core.content.edit
+import com.angel.savedrop.performance.DevicePerformance
+import com.angel.savedrop.performance.DeviceTier
+import com.angel.savedrop.ui.motion.rememberPressScale
+import com.angel.savedrop.ui.motion.MotionPreference
 
 /**
- * Shared state used to sample the live Compose layer behind translucent surfaces.
+ * Runtime quality policy for the GPU effect.
  *
- * This is a real background effect: every [backdropBlur] reads the current pixels drawn by a
- * [backdropBlurSource]. It does not use a saved bitmap or a generated decorative texture.
+ * The three levels are intentionally public to the UI module: hosts can override a surface or a
+ * whole subtree without changing shader code. [recommendedLiquidGlassQuality] is the automatic
+ * default used by SaveDrop.
  */
-internal val LocalBackdropBlurState = compositionLocalOf<HazeState?> { null }
+internal fun recommendedLiquidGlassQuality(): LiquidGlassQuality = when {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> LiquidGlassQuality.POWER_SAVER
+    DevicePerformance.current.tier == DeviceTier.LOW -> LiquidGlassQuality.POWER_SAVER
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        DevicePerformance.current.tier == DeviceTier.HIGH -> LiquidGlassQuality.HIGH
+    else -> LiquidGlassQuality.BALANCED
+}
+
+private const val LIQUID_GLASS_PREFERENCES = "liquid_glass"
+private const val LIQUID_GLASS_QUALITY_KEY = "quality"
+private const val LIQUID_GLASS_BLUR_KEY = "blur"
+private const val LIQUID_GLASS_REFRACTION_KEY = "refraction"
+private const val LIQUID_GLASS_TRANSPARENCY_KEY = "transparency"
+private const val LIQUID_GLASS_REDUCE_EFFECTS_KEY = "reduce_effects"
+private const val MOTION_PREFERENCE_KEY = "motion"
+
+@Immutable
+internal data class VisualSettings(
+    val quality: LiquidGlassQuality = LiquidGlassQuality.AUTO,
+    val blur: Float = 0.32f,
+    val refraction: Float = 0.82f,
+    val transparency: Float = 0.82f,
+    val reduceEffects: Boolean = false,
+    val motionPreference: MotionPreference = MotionPreference.FULL,
+    val reflections: Float = 0.75f,
+    val illumination: Float = 0.80f,
+    val shadows: Float = 0.65f,
+) {
+    fun normalized(): VisualSettings = copy(
+        reflections = reflections.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.75f,
+        illumination = illumination.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.80f,
+        shadows = shadows.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.65f,
+        blur = blur.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.32f,
+        refraction = refraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.82f,
+        transparency = transparency.takeIf { it.isFinite() }?.coerceIn(0.50f, 0.96f) ?: 0.82f,
+    )
+}
+
+private fun SharedPreferences.readVisualSettings(): VisualSettings {
+    val quality = getString(LIQUID_GLASS_QUALITY_KEY, null)
+        ?.let { value -> LiquidGlassQuality.entries.firstOrNull { it.name == value } }
+        ?: LiquidGlassQuality.AUTO
+    val motion = getString(MOTION_PREFERENCE_KEY, null)
+        ?.let { value -> MotionPreference.entries.firstOrNull { it.name == value } }
+        ?: MotionPreference.FULL
+    return VisualSettings(
+        quality = quality,
+        blur = getFloat(LIQUID_GLASS_BLUR_KEY, 0.32f),
+        refraction = getFloat(LIQUID_GLASS_REFRACTION_KEY, 0.82f),
+        transparency = getFloat(LIQUID_GLASS_TRANSPARENCY_KEY, 0.82f),
+        reduceEffects = getBoolean(LIQUID_GLASS_REDUCE_EFFECTS_KEY, false),
+        motionPreference = motion,
+        reflections = getFloat("reflections", 0.75f),
+        illumination = getFloat("illumination", 0.80f),
+        shadows = getFloat("shadows", 0.65f),
+    ).normalized()
+}
+
+@Composable
+internal fun rememberVisualSettingsPreference(): VisualSettings {
+    val context = LocalContext.current
+    val preferences = remember(context) {
+        context.getSharedPreferences(LIQUID_GLASS_PREFERENCES, Context.MODE_PRIVATE)
+    }
+    var settings by remember(preferences) { mutableStateOf(preferences.readVisualSettings()) }
+
+    DisposableEffect(preferences) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key in VISUAL_PREFERENCE_KEYS) settings = preferences.readVisualSettings()
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return settings
+}
+
+internal fun setVisualSettings(context: Context, settings: VisualSettings) {
+    val resolved = settings.normalized()
+    context.getSharedPreferences(LIQUID_GLASS_PREFERENCES, Context.MODE_PRIVATE).edit {
+        putString(LIQUID_GLASS_QUALITY_KEY, resolved.quality.name)
+        putFloat(LIQUID_GLASS_BLUR_KEY, resolved.blur)
+        putFloat(LIQUID_GLASS_REFRACTION_KEY, resolved.refraction)
+        putFloat(LIQUID_GLASS_TRANSPARENCY_KEY, resolved.transparency)
+        putBoolean(LIQUID_GLASS_REDUCE_EFFECTS_KEY, resolved.reduceEffects)
+        putString(MOTION_PREFERENCE_KEY, resolved.motionPreference.name)
+        putFloat("reflections", resolved.reflections)
+        putFloat("illumination", resolved.illumination)
+        putFloat("shadows", resolved.shadows)
+    }
+}
+
+internal val LocalVisualSettings = compositionLocalOf<VisualSettings?> { null }
+
+private val VISUAL_PREFERENCE_KEYS = setOf(
+    "reflections", "illumination", "shadows",
+    LIQUID_GLASS_QUALITY_KEY,
+    LIQUID_GLASS_BLUR_KEY,
+    LIQUID_GLASS_REFRACTION_KEY,
+    LIQUID_GLASS_TRANSPARENCY_KEY,
+    LIQUID_GLASS_REDUCE_EFFECTS_KEY,
+    MOTION_PREFERENCE_KEY,
+)
 
 /**
- * Explicit color treatment for a blurred surface.
+ * Shared capture state. Kyant Backdrop records pixels from [backdropBlurSource] and passes them to
+ * the RuntimeShader used by [backdropBlur]; it is not a saved bitmap or a decorative gradient.
  *
- * Background blur is contextual: a theme surface and controls placed over a video must not use
- * the same opaque background or fallback tint. Keeping those colors together prevents a light
- * theme surface from turning media controls white while their icons remain white.
+ * The facade keeps callers stable while the renderer uses the components imported from Convx.
  */
+internal val LocalBackdropBlurState = compositionLocalOf<LayerBackdrop?> { null }
+
 @Immutable
 internal data class BackdropBlurStyle(
     val backgroundColor: Color,
@@ -52,6 +167,8 @@ internal data class BackdropBlurStyle(
     val fallbackTintColor: Color,
     val fallbackTintAlpha: Float,
     val borderColor: Color,
+    val depthBoost: Float = 1f,
+    val opacityMultiplier: Float = 1f,
 )
 
 internal object BackdropBlurDefaults {
@@ -64,46 +181,40 @@ internal object BackdropBlurDefaults {
         tintAlpha: Float? = null,
     ): BackdropBlurStyle {
         val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-        val baseTint = if (selected) scheme.primaryContainer else scheme.surface
         val darkness = (1f - scheme.surface.luminance()).coerceIn(0f, 1f)
         val resolvedTintAlpha = tintAlpha ?: if (selected) {
-            lerp(0.64f, 0.56f, darkness)
+            lerp(0.20f, 0.24f, darkness)
         } else {
-            lerp(0.58f, 0.52f, darkness)
+            lerp(0.16f, 0.20f, darkness)
         }
         val fallbackAlpha = if (selected) {
-            lerp(0.94f, 0.92f, darkness)
+            lerp(0.70f, 0.76f, darkness)
         } else {
-            lerp(0.90f, 0.88f, darkness)
+            lerp(0.64f, 0.72f, darkness)
         }
         val borderColor = if (selected) {
-            scheme.primary.copy(alpha = lerp(0.26f, 0.34f, darkness))
+            scheme.primary.copy(alpha = lerp(0.30f, 0.38f, darkness))
         } else {
-            scheme.outlineVariant.copy(alpha = lerp(0.56f, 0.42f, darkness))
+            scheme.outlineVariant.copy(alpha = lerp(0.58f, 0.46f, darkness))
         }
         return BackdropBlurStyle(
             backgroundColor = scheme.surface,
-            tintColor = baseTint,
+            tintColor = if (darkness > 0.5f) Color.Black else Color.White,
             tintAlpha = resolvedTintAlpha,
-            fallbackTintColor = baseTint,
+            fallbackTintColor = if (darkness > 0.5f) Color(0xFF080B11) else Color.White,
             fallbackTintAlpha = fallbackAlpha,
             borderColor = borderColor,
         )
     }
 
-    /**
-     * Stable dark-neutral chrome for controls over moving media.
-     *
-     * It deliberately does not inherit the app surface color: white controls stay readable over
-     * both black and bright frames, and the fallback cannot flash white while the source starts.
-     */
-    fun media(tintAlpha: Float = 0.54f): BackdropBlurStyle = BackdropBlurStyle(
+    fun media(tintAlpha: Float = 0.26f): BackdropBlurStyle = BackdropBlurStyle(
         backgroundColor = MediaBackground,
         tintColor = MediaTint,
         tintAlpha = tintAlpha,
         fallbackTintColor = MediaTint,
-        fallbackTintAlpha = 0.88f,
-        borderColor = Color.White.copy(alpha = 0.14f),
+        fallbackTintAlpha = 0.44f,
+        borderColor = Color.White.copy(alpha = 0.34f),
+        depthBoost = 1.28f,
     )
 
     private fun lerp(start: Float, stop: Float, fraction: Float): Float =
@@ -111,106 +222,104 @@ internal object BackdropBlurDefaults {
 }
 
 @Composable
-internal fun rememberAppBackdropBlurState(): HazeState {
-    // RenderEffect is the fast path on Android 12+. Haze supplies its asynchronous RenderScript
-    // path on Android 10/11 so the minimum supported version still receives live blur.
-    return rememberHazeState(blurEnabled = true)
-}
-
-internal fun Modifier.backdropBlurSource(
-    state: HazeState,
-    zIndex: Float = 0f,
-    key: Any? = null,
-): Modifier = hazeSource(state = state, zIndex = zIndex, key = key)
+internal fun rememberAppBackdropBlurState(): LayerBackdrop = rememberLayerBackdrop()
 
 /**
- * Flat, reusable background blur with a uniform tint and a restrained outline.
- *
- * The radius and input scale are adapted once per device profile. Noise, gradients and
- * non-uniform light treatments are intentionally disabled.
+ * Records only the content layer. Effect nodes must remain siblings, never descendants, because
+ * Liquid would otherwise recursively capture its own output.
  */
 @Composable
-@OptIn(ExperimentalHazeApi::class)
+internal fun Modifier.backdropBlurSource(
+    state: LayerBackdrop,
+    @Suppress("UNUSED_PARAMETER") zIndex: Float = 0f,
+    @Suppress("UNUSED_PARAMETER") key: Any? = null,
+    enabled: Boolean = false,
+): Modifier {
+    val settings = LocalVisualSettings.current ?: VisualSettings()
+    return if (!enabled || LocalGlassQuality.current == LiquidGlassQuality.POWER_SAVER ||
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    ) this else layerBackdrop(state)
+}
+
+/**
+ * GPU Liquid Glass with a deliberate compatibility ladder:
+ *
+ * - API 33+: live AGSL refraction, spherical lens curve, dispersion, frost and illuminated rim.
+ * - API 31-32: live RenderEffect frost and rim; unsupported lens uniforms are disabled.
+ * - API 29-30 or POWER_SAVER: opaque-enough tint plus outline, without backdrop capture work.
+ *
+ * Scale and translation stay in a graphics layer. Shape clipping is delegated to Liquid/Surface
+ * so rounded edges are rasterized once instead of accumulating two aliased clip passes.
+ */
+@Composable
 internal fun Modifier.backdropBlur(
     shape: Shape,
     interactionSource: MutableInteractionSource? = null,
     selected: Boolean = false,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = 14.dp,
     tintAlpha: Float? = null,
     showBorder: Boolean = true,
     style: BackdropBlurStyle? = null,
-    liveContent: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") liveContent: Boolean = false,
+    quality: LiquidGlassQuality? = null,
+    glassEnabled: Boolean = liveContent,
+    continuousSurface: Boolean = false,
+    gesture: () -> Float = { 0f },
+    flow: () -> Float = { 0f },
 ): Modifier = composed {
-    val profile = LocalMotionRuntime.current.profile
     val state = LocalBackdropBlurState.current
-    val resolvedStyle = style ?: BackdropBlurDefaults.themed(
-        selected = selected,
-        tintAlpha = tintAlpha,
+    val settings = LocalVisualSettings.current ?: VisualSettings()
+    val level = quality?.takeUnless { it == LiquidGlassQuality.AUTO } ?: LocalGlassQuality.current
+    val budget = remember(level) { glassBudget(level) }
+    val surface = style ?: BackdropBlurDefaults.themed(selected, tintAlpha)
+    val pressScale = interactionSource?.let { rememberPressScale(it) }
+    val transformed = graphicsLayer {
+        scaleX = pressScale?.value ?: 1f
+        scaleY = pressScale?.value ?: 1f
+    }
+    val opacity = ((1f - settings.transparency) / 0.18f).coerceIn(0.18f, 2.8f)
+    val tint = if (glassEnabled) surface.tintColor.copy(
+        alpha = (surface.tintAlpha * opacity * if (continuousSurface) 1.45f else 1f)
+            .coerceIn(0.025f, 0.78f) * surface.opacityMultiplier
+    ) else surface.backgroundColor.copy(alpha = if (surface.depthBoost > 1f) 0.48f else 0.82f)
+    if (state == null || level == LiquidGlassQuality.POWER_SAVER || Build.VERSION.SDK_INT < 31) {
+        val fallback = transformed.background(surface.fallbackTintColor.copy(
+            alpha = (surface.fallbackTintAlpha * opacity).coerceIn(0.5f, 0.95f)), shape)
+        return@composed if (showBorder) fallback.border(1.dp, surface.borderColor, shape) else fallback
+    }
+    val reduction = if (settings.reduceEffects) 0.55f else 1f
+    val frost = (blurRadius.value * (0.18f + settings.blur * 0.82f)).coerceAtMost(budget.blurCap)
+    // Kyant Backdrop, as shipped in Convx: actual captured content is blurred and
+    // refracted through the rounded lens. No second decorative glass overlay.
+    transformed.drawBackdrop(
+        backdrop = state,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(frost.dp.toPx())
+            if (glassEnabled && shape is CornerBasedShape) {
+                val activity = gesture().coerceIn(0f, 1f)
+                val strength = settings.refraction * reduction
+                lens(
+                    (if (continuousSurface) 12.dp else 20.dp).toPx() * strength,
+                    (12f + budget.lens * 20f).dp.toPx() * strength * (1f + activity * 0.12f),
+                    depthEffect = level == LiquidGlassQuality.ULTRA,
+                    chromaticAberration = budget.dispersion > 0f && activity > 0.01f,
+                )
+            }
+        },
+        highlight = {
+            if (!showBorder || !glassEnabled) null else Highlight.Default.copy(
+                alpha = (settings.reflections * (0.65f + gesture().coerceIn(0f, 1f) *
+                    settings.illumination * 0.35f)).coerceIn(0f, 1f)
+            )
+        },
+        shadow = {
+            if (continuousSurface) Shadow(radius = 14.dp, alpha = settings.shadows) else null
+        },
+        onDrawSurface = { drawRect(tint) },
+    ).then(
+        if (showBorder && !glassEnabled) Modifier.border(1.dp, surface.borderColor, shape)
+        else Modifier
     )
-    val scale = if (interactionSource != null) {
-        val pressed by interactionSource.collectIsPressedAsState()
-        val reduceMotion = reducedMotionEnabled()
-        animateFloatAsState(
-            targetValue = if (pressed) 0.985f else 1f,
-            animationSpec = if (reduceMotion) {
-                snap()
-            } else {
-                spring(dampingRatio = 0.92f, stiffness = 540f)
-            },
-            label = "backdropSurfaceScale",
-        ).value
-    } else {
-        1f
-    }
-    val effectiveRadius = when {
-        Build.VERSION.SDK_INT <= Build.VERSION_CODES.R -> minOf(blurRadius, 14.dp)
-        profile.isLowRam -> minOf(blurRadius, 16.dp)
-        else -> blurRadius
-    }
-    val inputScale = when {
-        Build.VERSION.SDK_INT <= Build.VERSION_CODES.R -> HazeInputScale.Fixed(0.5f)
-        profile.isLowRam -> HazeInputScale.Fixed(0.55f)
-        else -> HazeInputScale.Fixed(0.66f)
-    }
-    val resolvedTints = remember(resolvedStyle.tintColor, resolvedStyle.tintAlpha) {
-        listOf(HazeTint(resolvedStyle.tintColor.copy(alpha = resolvedStyle.tintAlpha)))
-    }
-    val resolvedFallbackTint = remember(
-        resolvedStyle.fallbackTintColor,
-        resolvedStyle.fallbackTintAlpha,
-    ) {
-        HazeTint(
-            resolvedStyle.fallbackTintColor.copy(alpha = resolvedStyle.fallbackTintAlpha),
-        )
-    }
-
-    val clipped = graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-        this.shape = shape
-        clip = true
-    }
-    val blurred = if (state != null) {
-        clipped.hazeEffect(state = state) {
-            backgroundColor = resolvedStyle.backgroundColor
-            this.blurRadius = effectiveRadius
-            blurEnabled = true
-            tints = resolvedTints
-            fallbackTint = resolvedFallbackTint
-            noiseFactor = 0f
-            this.inputScale = inputScale
-            forceInvalidateOnPreDraw = liveContent
-        }
-    } else {
-        clipped.background(
-            resolvedStyle.fallbackTintColor.copy(alpha = resolvedStyle.fallbackTintAlpha),
-            shape,
-        )
-    }
-
-    if (showBorder) {
-        blurred.border(width = 1.dp, color = resolvedStyle.borderColor, shape = shape)
-    } else {
-        blurred
-    }
 }

@@ -1,5 +1,7 @@
 package com.angel.savedrop.ui.components
 
+import com.angel.savedrop.i18n.tr
+
 import android.content.ComponentCallbacks2
 import android.content.ContentResolver
 import android.graphics.Bitmap
@@ -235,7 +237,7 @@ internal fun MediaThumbnail(
             )
             ThumbnailState.Unavailable -> Icon(
                 Icons.Rounded.BrokenImage,
-                contentDescription = "Miniatura no disponible",
+                contentDescription = tr("Miniatura no disponible"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             is ThumbnailState.Ready -> Image(

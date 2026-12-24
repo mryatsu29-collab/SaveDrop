@@ -35,8 +35,8 @@ enum class SourcePlatform(val displayName: String) {
 
 @Immutable
 data class Author(
-    val nickname: String = "Creador",
-    val uniqueId: String = "usuario",
+    val nickname: String = "",
+    val uniqueId: String = "",
     val avatarUrl: String = "",
 )
 

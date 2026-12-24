@@ -1,5 +1,11 @@
 package com.angel.savedrop.ui.components
 
+import com.angel.savedrop.i18n.displayTitle
+import com.angel.savedrop.i18n.displayName
+import com.angel.savedrop.i18n.displayHandle
+
+import com.angel.savedrop.i18n.tr
+
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,18 +43,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,12 +61,12 @@ import androidx.compose.ui.unit.dp
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
-import com.angel.savedrop.ui.theme.MotionFast
-import com.angel.savedrop.ui.theme.MotionMedium
-import com.angel.savedrop.ui.theme.MotionEasingStandard
-import com.angel.savedrop.ui.theme.smoothPress
-import com.angel.savedrop.ui.theme.smoothSpring
-import kotlinx.coroutines.delay
+import com.angel.savedrop.ui.motion.MotionTokens
+import com.angel.savedrop.ui.motion.MotionAnimatedContent
+import com.angel.savedrop.ui.motion.MotionContentStyle
+import com.angel.savedrop.ui.motion.motionPress
+import com.angel.savedrop.ui.motion.motionTween
+import com.angel.savedrop.ui.motion.rememberMotionFloatAsState
 
 @Composable
 internal fun ResultSection(
@@ -84,51 +81,49 @@ internal fun ResultSection(
     onOpenOriginal: () -> Unit,
     onShareFile: (() -> Unit)?,
 ) {
-    var revealMedia by remember(video.id) { mutableStateOf(false) }
-    var revealDetails by remember(video.id) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val mediaSpring = smoothSpring<Float>(dampingRatio = 0.93f, stiffness = 390f)
-    val detailsSpring = smoothSpring<Float>(dampingRatio = 0.94f, stiffness = 410f)
     val mediaOffsetPx = with(density) { 18.dp.toPx() }
     val detailsOffsetPx = with(density) { 24.dp.toPx() }
-
-    LaunchedEffect(video.id) {
-        revealMedia = false
-        revealDetails = false
-        delay(90)
-        revealMedia = true
-        delay(105)
-        revealDetails = true
-    }
-
-    val mediaProgress by animateFloatAsState(
-        targetValue = if (revealMedia) 1f else 0f,
-        animationSpec = mediaSpring,
-        label = "resultMediaReveal",
+    val mediaProgress = rememberMotionFloatAsState(
+        targetValue = 1f,
+        initialValue = 0f,
+        restartKey = video.id,
+        animationSpec = motionTween(
+            durationMillis = MotionTokens.Emphasized,
+            delayMillis = 35,
+            easing = MotionTokens.EmphasizedEasing,
+        ),
     )
-    val detailsProgress by animateFloatAsState(
-        targetValue = if (revealDetails) 1f else 0f,
-        animationSpec = detailsSpring,
-        label = "resultDetailsReveal",
+    val detailsProgress = rememberMotionFloatAsState(
+        targetValue = 1f,
+        initialValue = 0f,
+        restartKey = video.id,
+        animationSpec = motionTween(
+            durationMillis = MotionTokens.Emphasized,
+            delayMillis = 105,
+            easing = MotionTokens.EmphasizedEasing,
+        ),
     )
 
     val mediaMotion = Modifier.graphicsLayer {
-        alpha = mediaProgress.coerceIn(0f, 1f)
-        translationY = (1f - mediaProgress) * mediaOffsetPx
-        val scale = 0.975f + (0.025f * mediaProgress)
+        val progress = mediaProgress.value.coerceIn(0f, 1f)
+        alpha = progress
+        translationY = (1f - progress) * mediaOffsetPx
+        val scale = 0.975f + (0.025f * progress)
         scaleX = scale
         scaleY = scale
     }
     val detailsMotion = Modifier.graphicsLayer {
-        alpha = detailsProgress.coerceIn(0f, 1f)
-        translationY = (1f - detailsProgress) * detailsOffsetPx
-        val scale = 0.985f + (0.015f * detailsProgress)
+        val progress = detailsProgress.value.coerceIn(0f, 1f)
+        alpha = progress
+        translationY = (1f - progress) * detailsOffsetPx
+        val scale = 0.985f + (0.015f * progress)
         scaleX = scale
         scaleY = scale
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionTitle(eyebrow = "Resultado", title = "Vista previa")
+        SectionTitle(eyebrow = tr("Resultado"), title = tr("Vista previa"))
         ContentSurface(contentPadding = PaddingValues(0.dp)) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth >= 680.dp) {
@@ -205,7 +200,7 @@ private fun ResultDetails(
     ) {
         AuthorRow(video)
         Text(
-            text = video.title,
+            text = video.displayTitle,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 4,
@@ -225,15 +220,15 @@ private fun ResultDetails(
             }
             InfoCapsule(
                 Icons.Rounded.VideoLibrary,
-                if (video.audioUrl.isNotBlank()) "Video y audio" else "Video MP4",
+                if (video.audioUrl.isNotBlank()) tr("Video y audio") else tr("Video MP4"),
             )
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         DownloadAction(
-            title = "Guardar video",
-            subtitle = "Mejor calidad · continúa en segundo plano",
+            title = tr("Guardar video"),
+            subtitle = tr("Mejor calidad · continúa en segundo plano"),
             icon = Icons.Rounded.Download,
             isLoading = videoDownloading,
             progress = videoDownloadProgress,
@@ -244,8 +239,8 @@ private fun ResultDetails(
 
         if (video.audioUrl.isNotBlank()) {
             DownloadAction(
-                title = "Guardar audio",
-                subtitle = "Solo audio · continúa en segundo plano",
+                title = tr("Guardar audio"),
+                subtitle = tr("Solo audio · continúa en segundo plano"),
                 icon = Icons.Rounded.MusicNote,
                 isLoading = audioDownloading,
                 progress = audioDownloadProgress,
@@ -259,13 +254,13 @@ private fun ResultDetails(
             if (maxWidth < 340.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryAction(
-                        text = "Copiar enlace",
+                        text = tr("Copiar enlace"),
                         icon = Icons.Rounded.ContentCopy,
                         onClick = onCopyLink,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     SecondaryAction(
-                        text = "Abrir original",
+                        text = tr("Abrir original"),
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         onClick = onOpenOriginal,
                         modifier = Modifier.fillMaxWidth(),
@@ -274,13 +269,13 @@ private fun ResultDetails(
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryAction(
-                        text = "Copiar",
+                        text = tr("Copiar"),
                         icon = Icons.Rounded.ContentCopy,
                         onClick = onCopyLink,
                         modifier = Modifier.weight(1f),
                     )
                     SecondaryAction(
-                        text = "Abrir original",
+                        text = tr("Abrir original"),
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         onClick = onOpenOriginal,
                         modifier = Modifier.weight(1f),
@@ -291,7 +286,7 @@ private fun ResultDetails(
 
         if (onShareFile != null) {
             SecondaryAction(
-                text = "Compartir archivo guardado",
+                text = tr("Compartir archivo guardado"),
                 icon = Icons.Rounded.Share,
                 onClick = onShareFile,
                 modifier = Modifier.fillMaxWidth(),
@@ -315,7 +310,7 @@ private fun AuthorRow(video: VideoData) {
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
-                    initials(video.author.nickname),
+                    initials(video.author.displayName),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -332,13 +327,13 @@ private fun AuthorRow(video: VideoData) {
 
         Column(Modifier.weight(1f)) {
             Text(
-                video.author.nickname,
+                video.author.displayName,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "@${video.author.uniqueId}",
+                video.author.displayHandle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -377,7 +372,7 @@ private fun DownloadAction(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .smoothPress(interactionSource)
+                .motionPress(interactionSource)
                 .semantics { role = Role.Button }
                 .clickable(
                     enabled = enabled,
@@ -394,10 +389,9 @@ private fun DownloadAction(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                AnimatedContent(
+                MotionAnimatedContent(
                     targetState = isLoading,
-                    transitionSpec = { fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith fadeOut(tween(MotionFast, easing = MotionEasingStandard)) },
-                    label = "downloadIcon",
+                    style = MotionContentStyle(spec = motionTween(MotionTokens.Quick)),
                 ) { loading ->
                     if (loading) {
                         CircularProgressIndicator(
@@ -422,10 +416,10 @@ private fun DownloadAction(
         }
 
         if (isLoading && progress != null) {
-            val animatedProgress by animateFloatAsState(
+            val animatedProgress by rememberMotionFloatAsState(
                 targetValue = progress / 100f,
-                animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
-                label = "downloadProgress",
+                animationSpec = motionTween(MotionTokens.Standard),
+                initialValue = progress / 100f,
             )
             LinearProgressIndicator(
                 progress = { animatedProgress },
@@ -448,7 +442,7 @@ private fun SecondaryAction(
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier
-            .smoothPress(interactionSource)
+            .motionPress(interactionSource)
             .semantics { role = Role.Button }
             .clickable(
                 interactionSource = interactionSource,
@@ -470,8 +464,9 @@ private fun SecondaryAction(
                 tint = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.width(7.dp))
-            Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(text, modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.labelMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
-

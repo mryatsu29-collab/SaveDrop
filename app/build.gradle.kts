@@ -12,15 +12,30 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 33
-        versionName = "3.4.0"
+        versionCode = 56
+        versionName = "5.0.2"
 
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
+    flavorDimensions += "environment"
+    productFlavors {
+        create("production") { dimension = "environment" }
+        create("sandbox") {
+            dimension = "environment"
+            applicationIdSuffix = ".sandbox"
+            versionNameSuffix = "-sandbox.2"
+            versionCode = 55
+        }
+    }
+
     buildTypes {
+        debug {
+            applicationIdSuffix = ".development"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -75,8 +90,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Desenfoque de fondo dinámico para superficies Compose.
-    implementation("dev.chrisbanes.haze:haze:1.7.2")
+    // Física oficial AndroidX y material GPU para desenfoque/cristal.
+    implementation("androidx.compose.animation:animation-core")
+    // Kyant Backdrop/Capsule and Convx's FloatingTabBar are compiled from Apache-2.0
+    // sources in ui/convx; no duplicate binary engine or music-app dependencies.
 
     // Reproductor integrado: Media3 / ExoPlayer.
     implementation("androidx.media3:media3-exoplayer:1.10.1")
@@ -85,6 +102,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    add("testSandboxImplementation", "org.json:json:20251224")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

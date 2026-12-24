@@ -107,7 +107,7 @@ class SocialVideoApi(
     }
 
     private suspend fun resolveShortUrl(sourceUrl: String): String = withContext(NetworkDefaults.dispatcher) {
-        val connection = NetworkDefaults.openHttpsConnection(
+        NetworkDefaults.withHttpsConnection(
             endpoint = URL(sourceUrl),
             connectTimeoutMs = 7_000,
             readTimeoutMs = 8_000,
@@ -116,8 +116,7 @@ class SocialVideoApi(
                 "Cache-Control" to "no-cache, no-store",
                 "Accept" to "text/html,application/xhtml+xml,*/*;q=0.8",
             ),
-        )
-        try {
+        ) { connection ->
             if (connection.responseCode !in 200..299) {
                 throw IllegalStateException("El enlace corto respondió con un error HTTP ${connection.responseCode}.")
             }
@@ -126,8 +125,6 @@ class SocialVideoApi(
                 throw IllegalStateException("El enlace corto redirigió a una dirección no segura.")
             }
             finalUri.toASCIIString()
-        } finally {
-            connection.disconnect()
         }
     }
 

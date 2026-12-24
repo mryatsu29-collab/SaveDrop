@@ -1,5 +1,7 @@
 package com.angel.savedrop.ui.components
 
+import com.angel.savedrop.i18n.tr
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,12 +55,12 @@ internal fun PrivacyNote() {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "Privacidad local",
+                    tr("Privacidad local"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "El historial se queda en tu dispositivo. Solo se consulta el enlace para localizar el archivo.",
+                    tr("El historial se queda en tu dispositivo. Solo se consulta el enlace para localizar el archivo."),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -77,7 +79,7 @@ internal fun Footer() {
     ) {
         Text("SaveDrop", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Usa únicamente contenido propio o autorizado. SaveDrop no está afiliado con TikTok ni con X.",
+            tr("Usa únicamente contenido propio o autorizado. SaveDrop no está afiliado con TikTok ni con X."),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -117,7 +119,7 @@ internal fun ContentSurface(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .backdropBlur(shape = ContentShape, blurRadius = 18.dp),
+            .backdropBlur(shape = ContentShape, blurRadius = 12.dp),
         shape = ContentShape,
         color = Color.Transparent,
     ) {

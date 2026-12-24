@@ -2,6 +2,14 @@ package com.angel.savedrop.data
 
 import com.angel.savedrop.performance.DevicePerformance
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicReference
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -11,7 +19,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 
 internal object NetworkDefaults {
-    const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/3.0"
+    const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/4.1"
     const val MAX_REDIRECTS = 6
 
     val dispatcher: CoroutineDispatcher
@@ -54,6 +62,7 @@ internal object NetworkDefaults {
         readTimeoutMs: Int,
         headers: Map<String, String> = emptyMap(),
         requestMethod: String = "GET",
+        onOpen: (HttpURLConnection) -> Unit = {},
     ): HttpURLConnection {
         var current = requirePublicHttps(endpoint.toURI()).toURL()
         repeat(MAX_REDIRECTS + 1) { redirectIndex ->
@@ -66,7 +75,13 @@ internal object NetworkDefaults {
             connection.setRequestProperty("User-Agent", USER_AGENT)
             headers.forEach { key, value -> connection.setRequestProperty(key, value) }
 
-            val status = connection.responseCode
+            val status = try {
+                onOpen(connection)
+                connection.responseCode
+            } catch (error: Exception) {
+                connection.disconnect()
+                throw error
+            }
             if (status !in REDIRECT_CODES) return connection
 
             val location = connection.getHeaderField("Location")
@@ -82,6 +97,53 @@ internal object NetworkDefaults {
             current = requirePublicHttps(next).toURL()
         }
         throw IllegalStateException("No se pudo completar la conexión segura.")
+    }
+
+    /** Cancelling an analysis closes the socket, not just its awaiting coroutine. This also
+     * releases the losing X resolver before its timeout. Disconnect never runs on the UI thread. */
+    suspend fun <T> withHttpsConnection(
+        endpoint: URL,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        headers: Map<String, String> = emptyMap(),
+        dispatcher: CoroutineDispatcher = this.dispatcher,
+        block: suspend (HttpURLConnection) -> T,
+    ): T = executeCancellableHttp(
+        dispatcher = dispatcher,
+        open = { onOpen ->
+            openHttpsConnection(endpoint, connectTimeoutMs, readTimeoutMs, headers, onOpen = onOpen)
+        },
+        block = block,
+    )
+
+    internal suspend fun <T> executeCancellableHttp(
+        dispatcher: CoroutineDispatcher,
+        open: ((HttpURLConnection) -> Unit) -> HttpURLConnection,
+        block: suspend (HttpURLConnection) -> T,
+    ): T = withContext(Dispatchers.IO) {
+      // Coordination must not use the limited pool occupied by blocking socket reads.
+      // Otherwise cancellation would wait for a free worker before it could close the socket.
+      coroutineScope {
+        val activeConnection = AtomicReference<HttpURLConnection?>()
+        val request = async(dispatcher) {
+            val connection = open {
+                activeConnection.set(it)
+                coroutineContext.ensureActive()
+            }
+            try { block(connection) } finally {
+                activeConnection.compareAndSet(connection, null)
+                connection.disconnect()
+            }
+        }
+        try {
+            request.await()
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable + Dispatchers.IO) {
+                activeConnection.getAndSet(null)?.disconnect()
+            }
+            throw cancelled
+        }
+      }
     }
 
     fun InputStream.readUtf8Limited(maxBytes: Int): String {
