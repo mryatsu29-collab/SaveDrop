@@ -1,7 +1,6 @@
 package com.angel.savedrop.ui
 
 import android.app.Application
-import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
@@ -26,13 +25,16 @@ import com.angel.savedrop.data.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -40,13 +42,17 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private val api = SocialVideoApi()
     private val historyStore = HistoryStore(application)
     private val workManager = WorkManager.getInstance(application)
-    private val pendingDownloadStore = PendingDownloadStore(application)
-    private var analysisJob: Job? = null
 
-    // WorkManager can briefly emit null while a new request is being persisted.
-    // Keep the nullable type all the way through the LiveData/Observer pair.
-    private var observedWork: LiveData<WorkInfo?>? = null
-    private var workObserver: Observer<WorkInfo?>? = null
+    private var analysisJob: Job? = null
+    private var analysisGeneration = 0L
+
+    private var downloadsLiveData: LiveData<List<WorkInfo>>? = null
+    private var downloadsObserver: Observer<List<WorkInfo>>? = null
+    private val previousWorkStates = mutableMapOf<UUID, WorkInfo.State>()
+    private val locallyQueuedKeys = mutableMapOf<String, UUID>()
+    private val sessionEnqueuedWorkIds = mutableSetOf<UUID>()
+    private var workSnapshotInitialized = false
+    private var focusedDownloadKey: String? = null
 
     private val _uiState = MutableStateFlow(
         AppUiState(
@@ -57,7 +63,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     init {
-        restorePendingDownload()
+        observeAllDownloads()
     }
 
     fun updateUrl(value: String) {
@@ -65,7 +71,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         if (value == current.url) return
 
         val cancelledAnalysis = current.isLoading
-        if (cancelledAnalysis) analysisJob?.cancel()
+        if (cancelledAnalysis) cancelAnalysis()
 
         _uiState.update { state ->
             state.copy(
@@ -89,13 +95,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Receives text sent from TikTok/X and starts the analysis without making the user paste it. */
+    /** Receives text sent from TikTok/X and retries transient resolver failures automatically. */
     fun handleSharedText(value: String) {
-        if (_uiState.value.downloading != null) {
-            showError("Ya hay una descarga en segundo plano. Espera a que termine para abrir otro enlace.")
-            return
-        }
-
         val normalizedUrl = try {
             api.normalizeUrl(value)
         } catch (error: IllegalArgumentException) {
@@ -103,19 +104,24 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        analysisJob?.cancel()
         startAnalysis(
             normalizedUrl = normalizedUrl,
             initialNotice = "Enlace recibido desde Compartir. Analizando…",
         )
     }
 
-    fun clearUrl() {
-        if (_uiState.value.downloading != null) {
-            showError("La descarga sigue en segundo plano. Espera a que termine antes de iniciar otro enlace.")
+    fun retryAnalysis() {
+        val normalizedUrl = try {
+            api.normalizeUrl(_uiState.value.url)
+        } catch (error: IllegalArgumentException) {
+            showError(error.message.orEmpty())
             return
         }
-        analysisJob?.cancel()
+        startAnalysis(normalizedUrl, "Reintentando el análisis…")
+    }
+
+    fun clearUrl() {
+        cancelAnalysis()
         _uiState.update {
             it.copy(
                 url = "",
@@ -129,15 +135,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun analyzeVideo() {
-        val current = _uiState.value
-        if (current.isLoading) return
-        if (current.downloading != null) {
-            showError("La descarga sigue en segundo plano. Espera a que termine antes de analizar otro enlace.")
-            return
-        }
-
         val normalizedUrl = try {
-            api.normalizeUrl(current.url)
+            api.normalizeUrl(_uiState.value.url)
         } catch (error: IllegalArgumentException) {
             _uiState.update { it.copy(error = error.message.orEmpty(), notice = "") }
             return
@@ -147,6 +146,9 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun startAnalysis(normalizedUrl: String, initialNotice: String) {
+        cancelAnalysis()
+        val generation = ++analysisGeneration
+
         _uiState.update {
             it.copy(
                 url = normalizedUrl,
@@ -160,13 +162,18 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
         analysisJob = viewModelScope.launch {
             try {
-                val video = api.fetchVideo(normalizedUrl)
+                val video = fetchVideoReliably(normalizedUrl, generation)
+                if (generation != analysisGeneration) return@launch
+
                 val history = withContext(Dispatchers.IO) { historyStore.saveVideo(video) }
+                if (generation != analysisGeneration) return@launch
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         video = video,
                         history = history,
+                        error = "",
                         notice = if (video.audioUrl.isNotBlank()) {
                             "Video listo. Elige el formato que quieres guardar."
                         } else {
@@ -177,6 +184,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
+                if (generation != analysisGeneration) return@launch
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -185,16 +193,65 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             } finally {
-                if (analysisJob === currentCoroutineContext()[Job]) analysisJob = null
+                if (generation == analysisGeneration) analysisJob = null
             }
         }
     }
 
-    /** Queues a persistent transfer that survives Activity and process recreation. */
-    fun download(mediaType: MediaType) {
+    private suspend fun fetchVideoReliably(normalizedUrl: String, generation: Long): com.angel.savedrop.data.VideoData {
+        var lastError: Throwable? = null
+
+        for (attempt in 0 until ANALYSIS_ATTEMPTS) {
+            if (generation != analysisGeneration) throw CancellationException("Análisis reemplazado")
+
+            if (attempt > 0) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = true,
+                        error = "",
+                        notice = "El servicio tardó en responder. Reintentando automáticamente…",
+                    )
+                }
+                delay(RETRY_DELAY_MS * attempt)
+            }
+
+            try {
+                return withTimeout(ANALYSIS_ATTEMPT_TIMEOUT_MS) {
+                    api.fetchVideo(normalizedUrl)
+                }
+            } catch (timeout: TimeoutCancellationException) {
+                lastError = IllegalStateException(
+                    "El servicio tardó demasiado en responder. Inténtalo de nuevo.",
+                    timeout,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                lastError = error
+                if (!isRetryableAnalysisError(error)) throw error
+            }
+        }
+
+        throw lastError ?: IllegalStateException("No se pudo analizar el enlace.")
+    }
+
+    private fun isRetryableAnalysisError(error: Throwable): Boolean {
+        if (error is IOException) return true
+        val message = error.message.orEmpty().lowercase()
+        if (NON_RETRYABLE_ANALYSIS_MESSAGES.any { token -> message.contains(token) }) return false
+        return RETRYABLE_ANALYSIS_MESSAGES.any { token -> message.contains(token) } || error is IllegalStateException
+    }
+
+    /** Queues a transfer. Different videos/media types run in parallel through WorkManager. */
+    fun download(mediaType: MediaType): Boolean {
         val current = _uiState.value
-        val video = current.video ?: return
-        if (current.downloading != null) return
+        val video = current.video ?: return false
+        val downloadKey = DownloadWorkContract.downloadKey(video.platform, video.id, mediaType)
+
+        if (current.activeDownloads.containsKey(downloadKey) || locallyQueuedKeys.containsKey(downloadKey)) {
+            showNotice("Ese archivo ya está descargándose en segundo plano.")
+            return true
+        }
 
         val remoteUrl = when (mediaType) {
             MediaType.VIDEO -> video.videoUrl
@@ -202,7 +259,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         }
         if (remoteUrl.isBlank()) {
             showError("Ese archivo no está disponible para este video.")
-            return
+            return false
         }
 
         val suffix = if (mediaType == MediaType.VIDEO) "video" else "audio"
@@ -214,6 +271,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                     DownloadWorkContract.KEY_SOURCE_URL to video.sourceUrl,
                     DownloadWorkContract.KEY_BASE_NAME to baseName,
                     DownloadWorkContract.KEY_MEDIA_TYPE to mediaType.name,
+                    DownloadWorkContract.KEY_DOWNLOAD_KEY to downloadKey,
                 ),
             )
             .setConstraints(
@@ -223,28 +281,34 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
             .addTag(DownloadWorkContract.TAG)
+            .addTag(DownloadWorkContract.mediaTag(mediaType))
+            .addTag(DownloadWorkContract.keyTag(downloadKey))
             .build()
 
-        pendingDownloadStore.save(request.id, mediaType)
+        focusedDownloadKey = downloadKey
+        locallyQueuedKeys[downloadKey] = request.id
+        sessionEnqueuedWorkIds += request.id
         _uiState.update {
+            val optimisticDownloads = it.activeDownloads + (downloadKey to null)
             it.copy(
                 downloading = mediaType,
                 downloadProgress = null,
+                activeDownloads = optimisticDownloads,
                 error = "",
-                notice = "Descarga iniciada en segundo plano. Puedes minimizar o cerrar SaveDrop.",
+                notice = if (optimisticDownloads.size == 1) {
+                    "Descarga iniciada en segundo plano. Puedes minimizar o cerrar SaveDrop."
+                } else {
+                    "${optimisticDownloads.size} descargas activas en paralelo. Puedes cerrar SaveDrop."
+                },
                 lastDownloadedFile = null,
             )
         }
         workManager.enqueue(request)
-        observeDownload(request.id, mediaType)
+        return true
     }
 
     fun selectRecent(item: RecentVideo) {
-        if (_uiState.value.downloading != null) {
-            showError("La descarga sigue en segundo plano. Espera a que termine antes de cambiar de enlace.")
-            return
-        }
-        analysisJob?.cancel()
+        cancelAnalysis()
         _uiState.update {
             it.copy(
                 url = item.sourceUrl,
@@ -290,131 +354,135 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun restorePendingDownload() {
-        val pending = pendingDownloadStore.load() ?: return
-        _uiState.update {
-            it.copy(
-                downloading = pending.mediaType,
-                downloadProgress = null,
-                notice = "Recuperando la descarga en segundo plano…",
-            )
-        }
-        observeDownload(pending.workId, pending.mediaType)
-    }
+    private fun observeAllDownloads() {
+        val liveData = workManager.getWorkInfosByTagLiveData(DownloadWorkContract.TAG)
+        val observer = Observer<List<WorkInfo>> { infos ->
+            val activeInfos = infos.filter { it.state.isActive() }
+            val activeDownloads = LinkedHashMap<String, Int?>()
 
-    private fun observeDownload(workId: UUID, mediaType: MediaType) {
-        detachWorkObserver()
-        val liveData = workManager.getWorkInfoByIdLiveData(workId)
-        val observer = Observer<WorkInfo?> { info ->
-            // The database can briefly return null while a newly enqueued request is being inserted.
-            // Keep observing instead of losing the background transfer during that small race.
-            if (info == null) return@Observer
+            activeInfos.forEach { info ->
+                val key = DownloadWorkContract.downloadKeyFrom(info.tags) ?: return@forEach
+                val rawProgress = info.progress.getInt(
+                    DownloadWorkContract.KEY_PROGRESS,
+                    DownloadWorkContract.UNKNOWN_PROGRESS,
+                )
+                activeDownloads[key] = rawProgress.takeIf { it in 0..100 }
+            }
 
-            when (info.state) {
-                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> {
-                    _uiState.update {
-                        it.copy(
-                            downloading = mediaType,
-                            downloadProgress = null,
-                            error = "",
-                            notice = "Descarga en cola. Empezará cuando haya conexión; puedes cerrar SaveDrop.",
-                        )
+            if (!workSnapshotInitialized) {
+                infos.forEach { info ->
+                    if (info.id in sessionEnqueuedWorkIds && info.state.isFinishedState()) {
+                        handleFinishedWork(info, activeDownloads.size)
                     }
+                    previousWorkStates[info.id] = info.state
                 }
-
-                WorkInfo.State.RUNNING -> {
-                    val rawProgress = info.progress.getInt(
-                        DownloadWorkContract.KEY_PROGRESS,
-                        DownloadWorkContract.UNKNOWN_PROGRESS,
-                    )
-                    val progress = rawProgress.takeIf { it in 0..100 }
-                    _uiState.update {
-                        it.copy(
-                            downloading = mediaType,
-                            downloadProgress = progress,
-                            error = "",
-                            notice = progress?.let { value ->
-                                "Descargando en segundo plano… $value%. Puedes cerrar SaveDrop."
-                            } ?: "Descargando en segundo plano… Puedes cerrar SaveDrop.",
-                        )
-                    }
+                workSnapshotInitialized = true
+            } else {
+                infos.forEach { info ->
+                    val previous = previousWorkStates[info.id]
+                    val becameFinished = info.state.isFinishedState() &&
+                        ((previous == null && info.id in sessionEnqueuedWorkIds) || previous?.isFinishedState() == false)
+                    if (becameFinished) handleFinishedWork(info, activeDownloads.size)
+                    previousWorkStates[info.id] = info.state
                 }
+            }
 
-                WorkInfo.State.SUCCEEDED -> {
-                    val uri = info.outputData.getString(DownloadWorkContract.KEY_URI)
-                    val fileName = info.outputData.getString(DownloadWorkContract.KEY_FILE_NAME)
-                    val mimeType = info.outputData.getString(DownloadWorkContract.KEY_MIME_TYPE)
-                    val downloadedFile = if (!uri.isNullOrBlank() && !fileName.isNullOrBlank() && !mimeType.isNullOrBlank()) {
-                        DownloadedFile(Uri.parse(uri), fileName, mimeType)
-                    } else {
-                        null
-                    }
-
-                    pendingDownloadStore.clear(workId)
-                    _uiState.update {
-                        it.copy(
-                            downloading = null,
-                            downloadProgress = null,
-                            lastDownloadedFile = downloadedFile,
-                            error = "",
-                            notice = if (downloadedFile != null) {
-                                "Guardado en Descargas/SaveDrop como ${downloadedFile.fileName}."
-                            } else {
-                                "Descarga completada y guardada en Descargas/SaveDrop."
-                            },
-                        )
-                    }
-                    detachWorkObserver()
+            infos.forEach { info ->
+                val queuedEntry = locallyQueuedKeys.entries.firstOrNull { it.value == info.id }
+                if (queuedEntry != null && info.state.isFinishedState()) {
+                    locallyQueuedKeys.remove(queuedEntry.key)
                 }
+            }
+            locallyQueuedKeys.keys.forEach { key -> activeDownloads.putIfAbsent(key, null) }
 
-                WorkInfo.State.FAILED -> {
-                    val message = info.outputData.getString(DownloadWorkContract.KEY_ERROR)
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "No se pudo guardar el archivo."
-                    pendingDownloadStore.clear(workId)
-                    _uiState.update {
-                        it.copy(
-                            downloading = null,
-                            downloadProgress = null,
-                            error = message,
-                            notice = "",
-                        )
-                    }
-                    detachWorkObserver()
-                }
+            if (focusedDownloadKey !in activeDownloads) {
+                focusedDownloadKey = activeDownloads.keys.firstOrNull()
+            }
+            val focus = focusedDownloadKey
+            val focusedInfo = focus?.let { key -> activeInfos.firstOrNull { DownloadWorkContract.downloadKeyFrom(it.tags) == key } }
+            val focusedMediaType = focusedInfo?.let { DownloadWorkContract.mediaTypeFrom(it.tags) }
+            val focusedProgress = focus?.let(activeDownloads::get)
 
-                WorkInfo.State.CANCELLED -> {
-                    pendingDownloadStore.clear(workId)
-                    _uiState.update {
-                        it.copy(
-                            downloading = null,
-                            downloadProgress = null,
-                            error = "",
-                            notice = "Descarga cancelada.",
-                        )
-                    }
-                    detachWorkObserver()
-                }
+            _uiState.update {
+                it.copy(
+                    activeDownloads = activeDownloads,
+                    downloading = focusedMediaType,
+                    downloadProgress = focusedProgress,
+                )
             }
         }
 
-        observedWork = liveData
-        workObserver = observer
+        downloadsLiveData = liveData
+        downloadsObserver = observer
         liveData.observeForever(observer)
     }
 
-    private fun detachWorkObserver() {
-        val liveData = observedWork
-        val observer = workObserver
+    private fun handleFinishedWork(info: WorkInfo, remainingActiveCount: Int) {
+        sessionEnqueuedWorkIds.remove(info.id)
+        when (info.state) {
+            WorkInfo.State.SUCCEEDED -> {
+                val uri = info.outputData.getString(DownloadWorkContract.KEY_URI)
+                val fileName = info.outputData.getString(DownloadWorkContract.KEY_FILE_NAME)
+                val mimeType = info.outputData.getString(DownloadWorkContract.KEY_MIME_TYPE)
+                val downloadedFile = if (!uri.isNullOrBlank() && !fileName.isNullOrBlank() && !mimeType.isNullOrBlank()) {
+                    DownloadedFile(Uri.parse(uri), fileName, mimeType)
+                } else {
+                    null
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        lastDownloadedFile = downloadedFile ?: state.lastDownloadedFile,
+                        error = if (state.isLoading) state.error else "",
+                        notice = if (state.isLoading) {
+                            state.notice
+                        } else if (remainingActiveCount > 0) {
+                            "Descarga completada. Quedan $remainingActiveCount en segundo plano."
+                        } else if (downloadedFile != null) {
+                            "Guardado en Descargas/SaveDrop como ${downloadedFile.fileName}."
+                        } else {
+                            "Descarga completada y guardada en Descargas/SaveDrop."
+                        },
+                    )
+                }
+            }
+
+            WorkInfo.State.FAILED -> {
+                val message = info.outputData.getString(DownloadWorkContract.KEY_ERROR)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "No se pudo guardar uno de los archivos."
+                _uiState.update { state ->
+                    if (state.isLoading) state else state.copy(error = "", notice = "Una descarga falló: $message")
+                }
+            }
+
+            WorkInfo.State.CANCELLED -> {
+                _uiState.update { state ->
+                    if (state.isLoading) state else state.copy(error = "", notice = "Descarga cancelada.")
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun cancelAnalysis() {
+        analysisGeneration++
+        analysisJob?.cancel()
+        analysisJob = null
+    }
+
+    private fun detachDownloadsObserver() {
+        val liveData = downloadsLiveData
+        val observer = downloadsObserver
         if (liveData != null && observer != null) liveData.removeObserver(observer)
-        observedWork = null
-        workObserver = null
+        downloadsLiveData = null
+        downloadsObserver = null
     }
 
     override fun onCleared() {
-        analysisJob?.cancel()
-        detachWorkObserver()
-        // WorkManager owns active downloads; they intentionally continue after the ViewModel dies.
+        cancelAnalysis()
+        detachDownloadsObserver()
+        // WorkManager owns all active downloads; they continue after this ViewModel dies.
         super.onCleared()
     }
 
@@ -422,46 +490,41 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         return INVALID_FILE_CHARACTERS.replace(value, "").take(64).ifBlank { "media" }
     }
 
-    private data class PendingDownload(val workId: UUID, val mediaType: MediaType)
+    private fun WorkInfo.State.isActive(): Boolean {
+        return this == WorkInfo.State.ENQUEUED || this == WorkInfo.State.RUNNING || this == WorkInfo.State.BLOCKED
+    }
 
-    private class PendingDownloadStore(context: Context) {
-        private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-
-        fun save(workId: UUID, mediaType: MediaType) {
-            preferences.edit()
-                .putString(KEY_WORK_ID, workId.toString())
-                .putString(KEY_MEDIA_TYPE, mediaType.name)
-                .apply()
-        }
-
-        fun load(): PendingDownload? {
-            val workId = preferences.getString(KEY_WORK_ID, null)
-                ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            val mediaType = preferences.getString(KEY_MEDIA_TYPE, null)
-                ?.let { runCatching { MediaType.valueOf(it) }.getOrNull() }
-            if (workId == null || mediaType == null) {
-                clear(null)
-                return null
-            }
-            return PendingDownload(workId, mediaType)
-        }
-
-        fun clear(expectedWorkId: UUID?) {
-            if (expectedWorkId != null) {
-                val stored = preferences.getString(KEY_WORK_ID, null)
-                if (stored != expectedWorkId.toString()) return
-            }
-            preferences.edit().clear().apply()
-        }
-
-        private companion object {
-            const val PREFERENCES_NAME = "savedrop_background_download"
-            const val KEY_WORK_ID = "work_id"
-            const val KEY_MEDIA_TYPE = "media_type"
-        }
+    private fun WorkInfo.State.isFinishedState(): Boolean {
+        return this == WorkInfo.State.SUCCEEDED || this == WorkInfo.State.FAILED || this == WorkInfo.State.CANCELLED
     }
 
     private companion object {
         val INVALID_FILE_CHARACTERS = Regex("[^a-zA-Z0-9_-]")
+        const val ANALYSIS_ATTEMPTS = 2
+        const val ANALYSIS_ATTEMPT_TIMEOUT_MS = 18_000L
+        const val RETRY_DELAY_MS = 650L
+        val NON_RETRYABLE_ANALYSIS_MESSAGES = listOf(
+            "privada",
+            "privado",
+            "eliminada",
+            "eliminado",
+            "no contiene",
+            "no existe",
+            "enlace no es válido",
+            "enlace debe apuntar",
+        )
+        val RETRYABLE_ANALYSIS_MESSAGES = listOf(
+            "timeout",
+            "tiempo",
+            "temporal",
+            "conectar",
+            "connection",
+            "http 429",
+            "http 500",
+            "http 502",
+            "http 503",
+            "http 504",
+            "respuesta vacía",
+        )
     }
 }

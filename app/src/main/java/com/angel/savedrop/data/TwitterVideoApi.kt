@@ -199,10 +199,12 @@ class TwitterVideoApi : VideoMetadataSource {
         val connection = endpoint.openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "GET"
-            connection.connectTimeout = 18_000
-            connection.readTimeout = 22_000
+            connection.connectTimeout = 9_000
+            connection.readTimeout = 13_000
             connection.instanceFollowRedirects = true
+            connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty("User-Agent", USER_AGENT)
 
             val status = connection.responseCode
@@ -302,7 +304,7 @@ class TwitterVideoApi : VideoMetadataSource {
         const val VIDEO_HOST = "video.twimg.com"
         const val MAX_QUOTE_DEPTH = 2
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.3"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.4"
 
         val SUPPORTED_HOSTS = setOf(
             "x.com",

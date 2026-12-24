@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
+import com.angel.savedrop.data.DownloadWorkContract
 import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
@@ -259,7 +260,6 @@ fun SaveDropApp(
                         url = state.url,
                         isLoading = state.isLoading,
                         hasError = state.error.isNotBlank(),
-                        isDownloading = state.downloading != null,
                         onUrlChange = onUrlChange,
                         onClear = onClear,
                         onPaste = onPaste,
@@ -280,8 +280,7 @@ fun SaveDropApp(
                         SmoothAppear(appearanceKey = video.id) {
                             ResultSectionHost(
                                 video = video,
-                                downloading = state.downloading,
-                                downloadProgress = state.downloadProgress,
+                                activeDownloads = state.activeDownloads,
                                 onDownloadVideo = onDownloadVideo,
                                 onDownloadAudio = onDownloadAudio,
                                 lastDownloadedFile = state.lastDownloadedFile,
@@ -330,8 +329,7 @@ private fun SmoothAppear(
 @Composable
 private fun ResultSectionHost(
     video: VideoData,
-    downloading: MediaType?,
-    downloadProgress: Int?,
+    activeDownloads: Map<String, Int?>,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     lastDownloadedFile: com.angel.savedrop.data.DownloadedFile?,
@@ -353,10 +351,15 @@ private fun ResultSectionHost(
         }
     }
 
+    val videoKey = DownloadWorkContract.downloadKey(video.platform, video.id, MediaType.VIDEO)
+    val audioKey = DownloadWorkContract.downloadKey(video.platform, video.id, MediaType.AUDIO)
+
     ResultSection(
         video = video,
-        downloading = downloading,
-        downloadProgress = downloadProgress,
+        videoDownloading = activeDownloads.containsKey(videoKey),
+        videoDownloadProgress = activeDownloads[videoKey],
+        audioDownloading = activeDownloads.containsKey(audioKey),
+        audioDownloadProgress = activeDownloads[audioKey],
         onDownloadVideo = onDownloadVideo,
         onDownloadAudio = onDownloadAudio,
         onCopyLink = onCopyLink,
@@ -390,7 +393,6 @@ private fun SearchPanel(
     url: String,
     isLoading: Boolean,
     hasError: Boolean,
-    isDownloading: Boolean,
     onUrlChange: (String) -> Unit,
     onClear: () -> Unit,
     onPaste: () -> Unit,
@@ -452,7 +454,7 @@ private fun SearchPanel(
 
             Button(
                 onClick = onAnalyze,
-                enabled = url.isNotBlank() && !isLoading && !isDownloading,
+                enabled = url.isNotBlank() && !isLoading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

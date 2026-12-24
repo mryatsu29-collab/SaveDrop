@@ -57,7 +57,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.angel.savedrop.data.MediaType
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
@@ -68,8 +67,10 @@ import com.angel.savedrop.ui.theme.smoothPress
 @Composable
 internal fun ResultSection(
     video: VideoData,
-    downloading: MediaType?,
-    downloadProgress: Int?,
+    videoDownloading: Boolean,
+    videoDownloadProgress: Int?,
+    audioDownloading: Boolean,
+    audioDownloadProgress: Int?,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     onCopyLink: () -> Unit,
@@ -90,8 +91,10 @@ internal fun ResultSection(
                         )
                         ResultDetails(
                             video = video,
-                            downloading = downloading,
-                            downloadProgress = downloadProgress,
+                            videoDownloading = videoDownloading,
+                            videoDownloadProgress = videoDownloadProgress,
+                            audioDownloading = audioDownloading,
+                            audioDownloadProgress = audioDownloadProgress,
                             onDownloadVideo = onDownloadVideo,
                             onDownloadAudio = onDownloadAudio,
                             onCopyLink = onCopyLink,
@@ -110,8 +113,10 @@ internal fun ResultSection(
                         )
                         ResultDetails(
                             video = video,
-                            downloading = downloading,
-                            downloadProgress = downloadProgress,
+                            videoDownloading = videoDownloading,
+                            videoDownloadProgress = videoDownloadProgress,
+                            audioDownloading = audioDownloading,
+                            audioDownloadProgress = audioDownloadProgress,
                             onDownloadVideo = onDownloadVideo,
                             onDownloadAudio = onDownloadAudio,
                             onCopyLink = onCopyLink,
@@ -128,8 +133,10 @@ internal fun ResultSection(
 @Composable
 private fun ResultDetails(
     video: VideoData,
-    downloading: MediaType?,
-    downloadProgress: Int?,
+    videoDownloading: Boolean,
+    videoDownloadProgress: Int?,
+    audioDownloading: Boolean,
+    audioDownloadProgress: Int?,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     onCopyLink: () -> Unit,
@@ -173,9 +180,9 @@ private fun ResultDetails(
             title = "Guardar video",
             subtitle = "Mejor calidad · continúa en segundo plano",
             icon = Icons.Rounded.Download,
-            isLoading = downloading == MediaType.VIDEO,
-            progress = downloadProgress,
-            enabled = video.videoUrl.isNotBlank() && downloading == null,
+            isLoading = videoDownloading,
+            progress = videoDownloadProgress,
+            enabled = video.videoUrl.isNotBlank() && !videoDownloading,
             primary = true,
             onClick = onDownloadVideo,
         )
@@ -185,9 +192,9 @@ private fun ResultDetails(
                 title = "Guardar audio",
                 subtitle = "Solo audio · continúa en segundo plano",
                 icon = Icons.Rounded.MusicNote,
-                isLoading = downloading == MediaType.AUDIO,
-                progress = downloadProgress,
-                enabled = downloading == null,
+                isLoading = audioDownloading,
+                progress = audioDownloadProgress,
+                enabled = !audioDownloading,
                 primary = false,
                 onClick = onDownloadAudio,
             )

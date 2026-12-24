@@ -78,9 +78,11 @@ class SocialVideoApi(
             try {
                 connection.requestMethod = "GET"
                 connection.instanceFollowRedirects = false
-                connection.connectTimeout = 12_000
-                connection.readTimeout = 12_000
+                connection.useCaches = false
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 10_000
                 connection.setRequestProperty("Range", "bytes=0-0")
+                connection.setRequestProperty("Cache-Control", "no-cache")
                 connection.setRequestProperty("User-Agent", USER_AGENT)
 
                 val status = connection.responseCode
@@ -105,7 +107,7 @@ class SocialVideoApi(
     private companion object {
         const val TCO_HOST = "t.co"
         const val MAX_REDIRECTS = 6
-        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.3"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.4"
         val URL_PATTERN = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
     }
 }

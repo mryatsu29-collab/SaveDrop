@@ -75,6 +75,7 @@ data class AppUiState(
     val video: VideoData? = null,
     val downloading: MediaType? = null,
     val downloadProgress: Int? = null,
+    val activeDownloads: Map<String, Int?> = emptyMap(),
     val lastDownloadedFile: DownloadedFile? = null,
     val history: List<RecentVideo> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

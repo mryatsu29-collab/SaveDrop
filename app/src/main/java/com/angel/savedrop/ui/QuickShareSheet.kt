@@ -97,6 +97,8 @@ fun QuickShareSheet(
     var panelVisible by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var pendingPermissionDownload by remember { mutableStateOf(false) }
+    var downloadQueued by remember { mutableStateOf(false) }
+    var analysisTakingLong by remember { mutableStateOf(false) }
 
     fun dismissSmoothly() {
         if (closing) return
@@ -111,19 +113,30 @@ fun QuickShareSheet(
             onDismiss()
         }
     }
-    LaunchedEffect(state.downloading, state.error, state.video) {
-        if (state.downloading != null && state.error.isBlank() && state.video != null) {
+    LaunchedEffect(downloadQueued) {
+        if (downloadQueued) {
             delay(900)
             dismissSmoothly()
+        }
+    }
+    LaunchedEffect(state.url, state.isLoading) {
+        analysisTakingLong = false
+        if (state.isLoading) {
+            delay(10_000)
+            if (state.isLoading) analysisTakingLong = true
         }
     }
 
     BackHandler(onBack = ::dismissSmoothly)
 
+    val queueDownload = {
+        if (viewModel.download(MediaType.VIDEO)) downloadQueued = true
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
-        if (pendingPermissionDownload) viewModel.download(MediaType.VIDEO)
+        if (pendingPermissionDownload) queueDownload()
         pendingPermissionDownload = false
     }
 
@@ -138,13 +151,13 @@ fun QuickShareSheet(
             pendingPermissionDownload = true
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            viewModel.download(MediaType.VIDEO)
+            queueDownload()
         }
     }
 
     val stage = when {
+        downloadQueued -> QuickShareStage.DOWNLOADING
         state.error.isNotBlank() -> QuickShareStage.ERROR
-        state.downloading != null -> QuickShareStage.DOWNLOADING
         state.video != null -> QuickShareStage.READY
         else -> QuickShareStage.LOADING
     }
@@ -225,15 +238,20 @@ fun QuickShareSheet(
                         label = "quickShareContent",
                     ) { currentStage ->
                         when (currentStage) {
-                            QuickShareStage.LOADING -> QuickShareLoading()
+                            QuickShareStage.LOADING -> QuickShareLoading(
+                                message = state.notice,
+                                showRetry = analysisTakingLong,
+                                onRetry = viewModel::retryAnalysis,
+                            )
                             QuickShareStage.READY -> QuickShareReady(
                                 video = requireNotNull(state.video),
                                 onDownload = requestDownload,
                                 onOpenFullApp = onOpenFullApp,
                             )
-                            QuickShareStage.DOWNLOADING -> QuickShareDownloading(state.downloadProgress)
+                            QuickShareStage.DOWNLOADING -> QuickShareDownloading()
                             QuickShareStage.ERROR -> QuickShareError(
                                 message = state.error,
+                                onRetry = viewModel::retryAnalysis,
                                 onOpenFullApp = onOpenFullApp,
                                 onClose = ::dismissSmoothly,
                             )
@@ -278,7 +296,11 @@ private fun QuickShareHeader(onClose: () -> Unit) {
 }
 
 @Composable
-private fun QuickShareLoading() {
+private fun QuickShareLoading(
+    message: String,
+    showRetry: Boolean,
+    onRetry: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -297,10 +319,16 @@ private fun QuickShareLoading() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Obteniendo la mejor calidad disponible.",
+            text = message.ifBlank { "Obteniendo la mejor calidad disponible." },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (showRetry) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onRetry) {
+                Text("Reintentar ahora")
+            }
+        }
         Spacer(Modifier.height(18.dp))
         LinearProgressIndicator(
             modifier = Modifier
@@ -418,7 +446,7 @@ private fun PlatformBadge(platform: SourcePlatform) {
 }
 
 @Composable
-private fun QuickShareDownloading(progress: Int?) {
+private fun QuickShareDownloading() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -452,26 +480,18 @@ private fun QuickShareDownloading(progress: Int?) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(16.dp))
-        if (progress != null) {
-            LinearProgressIndicator(
-                progress = { progress / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape),
-            )
-        } else {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape),
-            )
-        }
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape),
+        )
     }
 }
 
 @Composable
 private fun QuickShareError(
     message: String,
+    onRetry: () -> Unit,
     onOpenFullApp: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -507,11 +527,14 @@ private fun QuickShareError(
         )
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = onOpenFullApp,
+            onClick = onRetry,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
         ) {
-            Text("Abrir SaveDrop")
+            Text("Reintentar")
+        }
+        TextButton(onClick = onOpenFullApp) {
+            Text("Abrir la app completa")
         }
         TextButton(onClick = onClose) {
             Text("Cerrar")

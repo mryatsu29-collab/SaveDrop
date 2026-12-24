@@ -21,6 +21,8 @@ import java.io.IOException
 /** Keys shared by the ViewModel and the persistent download worker. */
 object DownloadWorkContract {
     const val TAG = "savedrop-media-download"
+    const val TAG_MEDIA_PREFIX = "savedrop-media-"
+    const val TAG_KEY_PREFIX = "savedrop-key-"
 
     const val KEY_REMOTE_URL = "remote_url"
     const val KEY_SOURCE_URL = "source_url"
@@ -31,8 +33,30 @@ object DownloadWorkContract {
     const val KEY_FILE_NAME = "file_name"
     const val KEY_MIME_TYPE = "mime_type"
     const val KEY_ERROR = "error"
+    const val KEY_DOWNLOAD_KEY = "download_key"
 
     const val UNKNOWN_PROGRESS = -1
+
+    private val invalidDownloadKeyCharacters = Regex("[^a-zA-Z0-9_-]")
+
+    fun downloadKey(platform: SourcePlatform, videoId: String, mediaType: MediaType): String {
+        val safeId = videoId.replace(invalidDownloadKeyCharacters, "").take(72).ifBlank { "media" }
+        return "${platform.name}:$safeId:${mediaType.name}"
+    }
+
+    fun mediaTag(mediaType: MediaType): String = "$TAG_MEDIA_PREFIX${mediaType.name}"
+
+    fun keyTag(downloadKey: String): String = "$TAG_KEY_PREFIX$downloadKey"
+
+    fun downloadKeyFrom(tags: Set<String>): String? {
+        return tags.firstOrNull { it.startsWith(TAG_KEY_PREFIX) }?.removePrefix(TAG_KEY_PREFIX)
+    }
+
+    fun mediaTypeFrom(tags: Set<String>): MediaType? {
+        val raw = tags.firstOrNull { it.startsWith(TAG_MEDIA_PREFIX) }
+            ?.removePrefix(TAG_MEDIA_PREFIX)
+        return raw?.let { runCatching { MediaType.valueOf(it) }.getOrNull() }
+    }
 }
 
 /**

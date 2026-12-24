@@ -24,13 +24,15 @@ class TikWmApi : VideoMetadataSource {
 
         try {
             connection.requestMethod = "GET"
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 20_000
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 14_000
             connection.instanceFollowRedirects = true
+            connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.3",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.4",
             )
 
             val status = connection.responseCode
