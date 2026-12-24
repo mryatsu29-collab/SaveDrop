@@ -8,7 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -75,6 +77,8 @@ import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.RemoteImage
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.MotionEasingEmphasized
+import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.smoothPress
 import kotlinx.coroutines.delay
 
@@ -115,7 +119,7 @@ fun QuickShareSheet(
     }
     LaunchedEffect(downloadQueued) {
         if (downloadQueued) {
-            delay(900)
+            delay(620)
             dismissSmoothly()
         }
     }
@@ -163,8 +167,8 @@ fun QuickShareSheet(
     }
 
     val scrimAlpha by animateFloatAsState(
-        targetValue = if (panelVisible) 0.28f else 0f,
-        animationSpec = tween(MotionMedium),
+        targetValue = if (panelVisible) 0.24f else 0f,
+        animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
         label = "quickShareScrim",
     )
 
@@ -186,13 +190,20 @@ fun QuickShareSheet(
         AnimatedVisibility(
             visible = panelVisible,
             enter = slideInVertically(
-                initialOffsetY = { it / 2 },
-                animationSpec = tween(MotionMedium),
-            ) + fadeIn(animationSpec = tween(MotionFast)),
+                initialOffsetY = { height -> (height * 0.42f).toInt() },
+                animationSpec = spring(
+                    dampingRatio = 0.92f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(
+                animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
+            ),
             exit = slideOutVertically(
-                targetOffsetY = { it / 2 },
-                animationSpec = tween(MotionMedium),
-            ) + fadeOut(animationSpec = tween(MotionFast)),
+                targetOffsetY = { height -> (height * 0.36f).toInt() },
+                animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
+            ) + fadeOut(
+                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+            ),
         ) {
             Surface(
                 modifier = Modifier
@@ -206,7 +217,7 @@ fun QuickShareSheet(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
-                shadowElevation = 12.dp,
+                shadowElevation = 8.dp,
             ) {
                 Column(
                     modifier = Modifier
@@ -232,8 +243,16 @@ fun QuickShareSheet(
                     AnimatedContent(
                         targetState = stage,
                         transitionSpec = {
-                            (fadeIn(tween(MotionMedium)) + slideInVertically { it / 10 }) togetherWith
-                                (fadeOut(tween(MotionFast)) + slideOutVertically { -it / 10 })
+                            (fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+                                slideInVertically(
+                                    initialOffsetY = { height -> (height / 14).coerceAtMost(18) },
+                                    animationSpec = tween(MotionMedium, easing = MotionEasingEmphasized),
+                                )) togetherWith
+                                (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+                                    slideOutVertically(
+                                        targetOffsetY = { height -> -(height / 20).coerceAtMost(12) },
+                                        animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+                                    ))
                         },
                         label = "quickShareContent",
                     ) { currentStage ->

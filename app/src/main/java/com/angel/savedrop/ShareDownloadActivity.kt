@@ -8,7 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,11 +43,12 @@ class ShareDownloadActivity : ComponentActivity() {
             val isDark = isSaveDropDarkTheme(state.themeMode)
 
             SaveDropTheme(mode = state.themeMode) {
-                SideEffect {
+                DisposableEffect(isDark) {
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = !isDark
                         isAppearanceLightNavigationBars = !isDark
                     }
+                    onDispose { }
                 }
 
                 QuickShareSheet(

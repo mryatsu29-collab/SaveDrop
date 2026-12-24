@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
@@ -17,6 +18,7 @@ import com.angel.savedrop.MainActivity
 import com.angel.savedrop.R
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
+import kotlin.math.abs
 
 /** Keys shared by the ViewModel and the persistent download worker. */
 object DownloadWorkContract {
@@ -88,6 +90,10 @@ class MediaDownloadWorker(
         setProgress(workDataOf(DownloadWorkContract.KEY_PROGRESS to DownloadWorkContract.UNKNOWN_PROGRESS))
         setForeground(createForegroundInfo(mediaType, null, fromQuickShare, sourceUrl))
 
+        var lastWorkProgress = DownloadWorkContract.UNKNOWN_PROGRESS
+        var lastNotificationProgress = DownloadWorkContract.UNKNOWN_PROGRESS
+        var lastNotificationAt = SystemClock.elapsedRealtime()
+
         return try {
             val downloader = NativeDownloader(applicationContext)
 
@@ -97,13 +103,25 @@ class MediaDownloadWorker(
                     baseName = baseName,
                     mediaType = mediaType,
                 ) { progress ->
-                    setProgress(
-                        workDataOf(
-                            DownloadWorkContract.KEY_PROGRESS to
-                                (progress ?: DownloadWorkContract.UNKNOWN_PROGRESS),
-                        ),
-                    )
-                    setForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
+                    val progressCode = progress ?: DownloadWorkContract.UNKNOWN_PROGRESS
+                    if (progressCode != lastWorkProgress) {
+                        lastWorkProgress = progressCode
+                        setProgress(
+                            workDataOf(DownloadWorkContract.KEY_PROGRESS to progressCode),
+                        )
+                    }
+
+                    val now = SystemClock.elapsedRealtime()
+                    val notificationDue = progressCode == 100 ||
+                        (progressCode != lastNotificationProgress &&
+                            (abs(progressCode - lastNotificationProgress) >= NOTIFICATION_PROGRESS_STEP ||
+                                now - lastNotificationAt >= NOTIFICATION_UPDATE_INTERVAL_MS))
+
+                    if (notificationDue) {
+                        lastNotificationProgress = progressCode
+                        lastNotificationAt = now
+                        setForeground(createForegroundInfo(mediaType, progress, fromQuickShare, sourceUrl))
+                    }
                 }
             }
 
@@ -112,7 +130,7 @@ class MediaDownloadWorker(
             } catch (firstError: Throwable) {
                 if (!shouldRefreshDirectUrl(firstError) || sourceUrl.isBlank()) throw firstError
 
-                val refreshedVideo = SocialVideoApi().fetchVideo(sourceUrl)
+                val refreshedVideo = SocialVideoApi().fetchVideo(sourceUrl, forceRefresh = true)
                 val refreshedUrl = when (mediaType) {
                     MediaType.VIDEO -> refreshedVideo.videoUrl
                     MediaType.AUDIO -> refreshedVideo.audioUrl
@@ -172,11 +190,7 @@ class MediaDownloadWorker(
         val mediaLabel = mediaLabel(mediaType, sourceUrl)
         val cancelIntent = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
         val channelId = if (fromQuickShare) QUICK_SHARE_CHANNEL_ID else DOWNLOAD_CHANNEL_ID
-        val priority = if (fromQuickShare) {
-            NotificationCompat.PRIORITY_DEFAULT
-        } else {
-            NotificationCompat.PRIORITY_LOW
-        }
+        val priority = NotificationCompat.PRIORITY_LOW
 
         val builder = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(R.drawable.ic_notification_download)
@@ -195,24 +209,7 @@ class MediaDownloadWorker(
             .setProgress(100, progress ?: 0, progress == null)
             .addAction(0, "Cancelar", cancelIntent)
 
-        if (fromQuickShare) {
-            // Android 16 puede promover esta actividad iniciada por el usuario como Live Update.
-            // En Xiaomi HyperOS 3, los metadatos adicionales se adjuntan después de construirla.
-            builder
-                .setRequestPromotedOngoing(true)
-                .setShortCriticalText(progress?.let { "$it%" } ?: "…")
-        }
-
-        val notification = builder.build().also { builtNotification ->
-            if (fromQuickShare) {
-                HyperIslandSupport.attachProgress(
-                    context = applicationContext,
-                    notification = builtNotification,
-                    progress = progress,
-                    mediaLabel = mediaLabel,
-                )
-            }
-        }
+        val notification = builder.build()
 
         return ForegroundInfo(
             foregroundNotificationId(),
@@ -280,9 +277,9 @@ class MediaDownloadWorker(
         val quickShareChannel = NotificationChannel(
             QUICK_SHARE_CHANNEL_ID,
             "Descargas rápidas",
-            NotificationManager.IMPORTANCE_DEFAULT,
+            NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Progreso de descargas iniciadas desde Compartir en TikTok o X"
+            description = "Progreso silencioso de descargas iniciadas desde Compartir en TikTok o X"
             enableVibration(false)
             setSound(null, null)
             setShowBadge(false)
@@ -302,9 +299,11 @@ class MediaDownloadWorker(
     private companion object {
         const val DOWNLOAD_CHANNEL_ID = "savedrop_downloads"
         const val BRAND_BLUE = 0xFF1683FF.toInt()
-        const val QUICK_SHARE_CHANNEL_ID = "savedrop_quick_downloads"
+        const val QUICK_SHARE_CHANNEL_ID = "savedrop_quick_downloads_v2"
         const val FOREGROUND_NOTIFICATION_BASE = 2_200
         const val COMPLETION_NOTIFICATION_BASE = 102_200
         const val MAX_NETWORK_RETRIES = 2
+        const val NOTIFICATION_PROGRESS_STEP = 3
+        const val NOTIFICATION_UPDATE_INTERVAL_MS = 650L
     }
 }

@@ -51,18 +51,25 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private val previousWorkStates = mutableMapOf<UUID, WorkInfo.State>()
     private val locallyQueuedKeys = mutableMapOf<String, UUID>()
     private val sessionEnqueuedWorkIds = mutableSetOf<UUID>()
-    private var workSnapshotInitialized = false
-    private var focusedDownloadKey: String? = null
 
     private val _uiState = MutableStateFlow(
-        AppUiState(
-            history = historyStore.loadHistory(),
-            themeMode = historyStore.loadThemeMode(),
-        ),
+        AppUiState(themeMode = historyStore.loadThemeMode()),
     )
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
+    private val _activeDownloads = MutableStateFlow<Map<String, Int?>>(emptyMap())
+    val activeDownloads: StateFlow<Map<String, Int?>> = _activeDownloads.asStateFlow()
+
     init {
+        workManager.pruneWork()
+        viewModelScope.launch(Dispatchers.IO) {
+            val storedHistory = historyStore.loadHistory()
+            if (storedHistory.isNotEmpty()) {
+                _uiState.update { state ->
+                    if (state.history.isEmpty()) state.copy(history = storedHistory) else state
+                }
+            }
+        }
         observeAllDownloads()
     }
 
@@ -248,7 +255,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
         val video = current.video ?: return false
         val downloadKey = DownloadWorkContract.downloadKey(video.platform, video.id, mediaType)
 
-        if (current.activeDownloads.containsKey(downloadKey) || locallyQueuedKeys.containsKey(downloadKey)) {
+        if (_activeDownloads.value.containsKey(downloadKey) || locallyQueuedKeys.containsKey(downloadKey)) {
             showNotice("Ese archivo ya está descargándose en segundo plano.")
             return true
         }
@@ -286,15 +293,12 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
             .addTag(DownloadWorkContract.keyTag(downloadKey))
             .build()
 
-        focusedDownloadKey = downloadKey
         locallyQueuedKeys[downloadKey] = request.id
         sessionEnqueuedWorkIds += request.id
+        val optimisticDownloads = _activeDownloads.value + (downloadKey to null)
+        _activeDownloads.value = optimisticDownloads
         _uiState.update {
-            val optimisticDownloads = it.activeDownloads + (downloadKey to null)
             it.copy(
-                downloading = mediaType,
-                downloadProgress = null,
-                activeDownloads = optimisticDownloads,
                 error = "",
                 notice = if (optimisticDownloads.size == 1) {
                     "Descarga iniciada en segundo plano. Puedes minimizar o cerrar SaveDrop."
@@ -323,8 +327,8 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearHistory() {
-        historyStore.clearHistory()
         _uiState.update { it.copy(history = emptyList(), notice = "Historial local eliminado.") }
+        viewModelScope.launch(Dispatchers.IO) { historyStore.clearHistory() }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -358,10 +362,10 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
     private fun observeAllDownloads() {
         val liveData = workManager.getWorkInfosByTagLiveData(DownloadWorkContract.TAG)
         val observer = Observer<List<WorkInfo>> { infos ->
-            val activeInfos = infos.filter { it.state.isActive() }
             val activeDownloads = LinkedHashMap<String, Int?>()
 
-            activeInfos.forEach { info ->
+            infos.forEach { info ->
+                if (!info.state.isActive()) return@forEach
                 val key = DownloadWorkContract.downloadKeyFrom(info.tags) ?: return@forEach
                 val rawProgress = info.progress.getInt(
                     DownloadWorkContract.KEY_PROGRESS,
@@ -370,46 +374,32 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
                 activeDownloads[key] = rawProgress.takeIf { it in 0..100 }
             }
 
-            if (!workSnapshotInitialized) {
-                infos.forEach { info ->
-                    if (info.id in sessionEnqueuedWorkIds && info.state.isFinishedState()) {
-                        handleFinishedWork(info, activeDownloads.size)
-                    }
-                    previousWorkStates[info.id] = info.state
-                }
-                workSnapshotInitialized = true
-            } else {
-                infos.forEach { info ->
-                    val previous = previousWorkStates[info.id]
-                    val becameFinished = info.state.isFinishedState() &&
-                        ((previous == null && info.id in sessionEnqueuedWorkIds) || previous?.isFinishedState() == false)
-                    if (becameFinished) handleFinishedWork(info, activeDownloads.size)
-                    previousWorkStates[info.id] = info.state
-                }
-            }
-
             infos.forEach { info ->
-                val queuedEntry = locallyQueuedKeys.entries.firstOrNull { it.value == info.id }
-                if (queuedEntry != null && info.state.isFinishedState()) {
-                    locallyQueuedKeys.remove(queuedEntry.key)
+                val previous = previousWorkStates[info.id]
+                val becameFinished = info.id in sessionEnqueuedWorkIds &&
+                    info.state.isFinishedState() &&
+                    previous?.isFinishedState() != true
+
+                if (becameFinished) handleFinishedWork(info, activeDownloads.size)
+
+                if (info.state.isActive()) {
+                    previousWorkStates[info.id] = info.state
+                } else {
+                    previousWorkStates.remove(info.id)
                 }
             }
-            locallyQueuedKeys.keys.forEach { key -> activeDownloads.putIfAbsent(key, null) }
 
-            if (focusedDownloadKey !in activeDownloads) {
-                focusedDownloadKey = activeDownloads.keys.firstOrNull()
+            if (locallyQueuedKeys.isNotEmpty()) {
+                val keyByWorkId = locallyQueuedKeys.entries.associate { (key, workId) -> workId to key }
+                infos.forEach { info ->
+                    val key = keyByWorkId[info.id] ?: return@forEach
+                    if (info.state.isFinishedState()) locallyQueuedKeys.remove(key)
+                }
+                locallyQueuedKeys.keys.forEach { key -> activeDownloads.putIfAbsent(key, null) }
             }
-            val focus = focusedDownloadKey
-            val focusedInfo = focus?.let { key -> activeInfos.firstOrNull { DownloadWorkContract.downloadKeyFrom(it.tags) == key } }
-            val focusedMediaType = focusedInfo?.let { DownloadWorkContract.mediaTypeFrom(it.tags) }
-            val focusedProgress = focus?.let(activeDownloads::get)
 
-            _uiState.update {
-                it.copy(
-                    activeDownloads = activeDownloads,
-                    downloading = focusedMediaType,
-                    downloadProgress = focusedProgress,
-                )
+            if (_activeDownloads.value != activeDownloads) {
+                _activeDownloads.value = activeDownloads
             }
         }
 
@@ -464,6 +454,7 @@ class SaveDropViewModel(application: Application) : AndroidViewModel(application
 
             else -> Unit
         }
+        workManager.pruneWork()
     }
 
     private fun cancelAnalysis() {

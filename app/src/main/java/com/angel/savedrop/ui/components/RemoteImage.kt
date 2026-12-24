@@ -23,11 +23,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.MotionEasingStandard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
@@ -59,13 +62,16 @@ private object BitmapMemoryCache {
 /** Coalesces equal network requests so the cover, history and player never download the same bitmap twice. */
 private object RemoteImageLoader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val networkPermits = Semaphore(MAX_PARALLEL_IMAGE_REQUESTS)
     private val inFlight = mutableMapOf<String, Deferred<Bitmap?>>()
 
     suspend fun load(key: String, url: String, requestedSize: IntSize): Bitmap? {
         BitmapMemoryCache.get(key)?.let { return it }
 
         val task = synchronized(inFlight) {
-            inFlight[key] ?: scope.async { loadBitmap(url, requestedSize) }
+            inFlight[key] ?: scope.async {
+                networkPermits.withPermit { loadBitmap(url, requestedSize) }
+            }
                 .also { created ->
                     inFlight[key] = created
                     created.invokeOnCompletion {
@@ -106,7 +112,7 @@ fun RemoteImage(
 
     val imageAlpha by animateFloatAsState(
         targetValue = if (bitmap == null) 0f else 1f,
-        animationSpec = tween(MotionMedium),
+        animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
         label = "remoteImageFade",
     )
 
@@ -141,7 +147,7 @@ private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6",
             )
             connection.setRequestProperty("Accept", "image/*")
 
@@ -173,12 +179,31 @@ private fun loadBitmap(url: String, requestedSize: IntSize): Bitmap? {
             val options = BitmapFactory.Options().apply {
                 inSampleSize = calculateInSampleSize(bounds, requestedSize)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
+                inMutable = false
+                inScaled = false
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                ?.let { decoded -> scaleDownToCover(decoded, requestedSize) }
         } finally {
             connection.disconnect()
         }
     }.getOrNull()
+}
+
+
+private fun scaleDownToCover(bitmap: Bitmap, requestedSize: IntSize): Bitmap {
+    if (requestedSize == IntSize.Zero || bitmap.width <= 0 || bitmap.height <= 0) return bitmap
+
+    val widthScale = requestedSize.width.toFloat() / bitmap.width.toFloat()
+    val heightScale = requestedSize.height.toFloat() / bitmap.height.toFloat()
+    val scale = maxOf(widthScale, heightScale).coerceAtMost(1f)
+    if (scale >= 0.995f) return bitmap
+
+    val targetWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+    val targetHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+    val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+    if (scaled !== bitmap) bitmap.recycle()
+    return scaled
 }
 
 private fun calculateInSampleSize(bounds: BitmapFactory.Options, requestedSize: IntSize): Int {
@@ -204,3 +229,4 @@ private fun IntSize.toSizeBucket(): IntSize {
 }
 
 private const val MAX_IMAGE_BYTES = 12 * 1024 * 1024
+private const val MAX_PARALLEL_IMAGE_REQUESTS = 3

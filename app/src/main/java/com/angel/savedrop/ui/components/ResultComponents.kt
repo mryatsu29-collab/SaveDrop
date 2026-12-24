@@ -62,6 +62,7 @@ import com.angel.savedrop.ui.formatDuration
 import com.angel.savedrop.ui.initials
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.smoothPress
 
 @Composable
@@ -314,8 +315,8 @@ private fun DownloadAction(
         primary -> MaterialTheme.colorScheme.onPrimary
         else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
-    val container by animateColorAsState(targetContainer, tween(MotionMedium), label = "downloadContainer")
-    val contentColor by animateColorAsState(targetContentColor, tween(MotionMedium), label = "downloadContent")
+    val container by animateColorAsState(targetContainer, tween(MotionMedium, easing = MotionEasingStandard), label = "downloadContainer")
+    val contentColor by animateColorAsState(targetContentColor, tween(MotionMedium, easing = MotionEasingStandard), label = "downloadContent")
     val interactionSource = remember { MutableInteractionSource() }
 
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -340,7 +341,7 @@ private fun DownloadAction(
             ) {
                 AnimatedContent(
                     targetState = isLoading,
-                    transitionSpec = { fadeIn(tween(MotionFast)) togetherWith fadeOut(tween(MotionFast)) },
+                    transitionSpec = { fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith fadeOut(tween(MotionFast, easing = MotionEasingStandard)) },
                     label = "downloadIcon",
                 ) { loading ->
                     if (loading) {
@@ -368,7 +369,7 @@ private fun DownloadAction(
         if (isLoading && progress != null) {
             val animatedProgress by animateFloatAsState(
                 targetValue = progress / 100f,
-                animationSpec = tween(MotionMedium),
+                animationSpec = tween(MotionMedium, easing = MotionEasingStandard),
                 label = "downloadProgress",
             )
             LinearProgressIndicator(

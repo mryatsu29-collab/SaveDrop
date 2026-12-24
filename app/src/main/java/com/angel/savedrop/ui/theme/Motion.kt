@@ -1,6 +1,6 @@
 package com.angel.savedrop.ui.theme
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,21 +10,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 
-internal const val MotionFast = 140
-internal const val MotionMedium = 240
-internal const val MotionSlow = 360
+internal const val MotionFast = 130
+internal const val MotionMedium = 220
+internal const val MotionSlow = 340
+
+/** Material-like easing for small state changes and fades. */
+internal val MotionEasingStandard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Faster start and very soft landing for sheets and incoming content. */
+internal val MotionEasingEmphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 @Composable
 internal fun Modifier.smoothPress(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.985f,
+    pressedScale: Float = 0.978f,
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
+            dampingRatio = 0.9f,
+            stiffness = 650f,
         ),
         label = "pressScale",
     )

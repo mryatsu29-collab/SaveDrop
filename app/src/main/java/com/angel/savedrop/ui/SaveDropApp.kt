@@ -11,12 +11,12 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.DownloadWorkContract
@@ -99,6 +100,8 @@ import com.angel.savedrop.ui.components.ResultSection
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
 import com.angel.savedrop.ui.theme.MotionSlow
+import com.angel.savedrop.ui.theme.MotionEasingEmphasized
+import com.angel.savedrop.ui.theme.MotionEasingStandard
 import com.angel.savedrop.ui.theme.isSaveDropDarkTheme
 import com.angel.savedrop.ui.theme.smoothPress
 import kotlinx.coroutines.delay
@@ -121,26 +124,36 @@ fun SaveDropApp(
         pendingDownloadPermission = null
     }
 
-    val requestBackgroundDownload: (MediaType) -> Unit = { mediaType ->
-        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED
+    val requestBackgroundDownload: (MediaType) -> Unit = remember(
+        context,
+        viewModel,
+        notificationPermissionLauncher,
+    ) {
+        { mediaType ->
+            val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
 
-        if (needsPermission) {
-            pendingDownloadPermission = mediaType
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            viewModel.download(mediaType)
+            if (needsPermission) {
+                pendingDownloadPermission = mediaType
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.download(mediaType)
+            }
         }
     }
 
     val onUrlChange = remember(viewModel) { { value: String -> viewModel.updateUrl(value) } }
     val onClear = remember(viewModel) { { viewModel.clearUrl() } }
     val onAnalyze = remember(viewModel) { { viewModel.analyzeVideo() } }
-    val onDownloadVideo = { requestBackgroundDownload(MediaType.VIDEO) }
-    val onDownloadAudio = { requestBackgroundDownload(MediaType.AUDIO) }
+    val onDownloadVideo = remember(requestBackgroundDownload) {
+        { requestBackgroundDownload(MediaType.VIDEO) }
+    }
+    val onDownloadAudio = remember(requestBackgroundDownload) {
+        { requestBackgroundDownload(MediaType.AUDIO) }
+    }
     val onSelectRecent = remember(viewModel) { { item: RecentVideo -> viewModel.selectRecent(item) } }
     val onClearHistory = remember(viewModel) { { viewModel.clearHistory() } }
     val onToggleTheme = remember(viewModel, isDark) {
@@ -209,8 +222,8 @@ fun SaveDropApp(
                         AnimatedContent(
                             targetState = isDark,
                             transitionSpec = {
-                                (fadeIn(tween(MotionFast)) + scaleIn(initialScale = 0.82f)) togetherWith
-                                    (fadeOut(tween(MotionFast)) + scaleOut(targetScale = 0.82f))
+                                (fadeIn(tween(MotionFast, easing = MotionEasingStandard)) + scaleIn(initialScale = 0.9f, animationSpec = tween(MotionFast, easing = MotionEasingEmphasized))) togetherWith
+                                    (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) + scaleOut(targetScale = 0.9f, animationSpec = tween(MotionFast, easing = MotionEasingStandard)))
                             },
                             label = "themeIcon",
                         ) { dark ->
@@ -280,7 +293,6 @@ fun SaveDropApp(
                         SmoothAppear(appearanceKey = video.id) {
                             ResultSectionHost(
                                 video = video,
-                                activeDownloads = state.activeDownloads,
                                 onDownloadVideo = onDownloadVideo,
                                 onDownloadAudio = onDownloadAudio,
                                 lastDownloadedFile = state.lastDownloadedFile,
@@ -319,8 +331,24 @@ private fun SmoothAppear(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(MotionMedium)) + expandVertically(tween(MotionSlow), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(MotionFast)) + shrinkVertically(tween(MotionMedium), shrinkTowards = Alignment.Top),
+        enter = fadeIn(tween(MotionMedium, easing = MotionEasingStandard)) +
+            slideInVertically(
+                initialOffsetY = { height -> (height / 14).coerceAtMost(28) },
+                animationSpec = tween(MotionSlow, easing = MotionEasingEmphasized),
+            ) +
+            scaleIn(
+                initialScale = 0.992f,
+                animationSpec = tween(MotionMedium, easing = MotionEasingEmphasized),
+            ),
+        exit = fadeOut(tween(MotionFast, easing = MotionEasingStandard)) +
+            slideOutVertically(
+                targetOffsetY = { height -> -(height / 24).coerceAtMost(16) },
+                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+            ) +
+            scaleOut(
+                targetScale = 0.996f,
+                animationSpec = tween(MotionFast, easing = MotionEasingStandard),
+            ),
     ) {
         content()
     }
@@ -329,13 +357,13 @@ private fun SmoothAppear(
 @Composable
 private fun ResultSectionHost(
     video: VideoData,
-    activeDownloads: Map<String, Int?>,
     onDownloadVideo: () -> Unit,
     onDownloadAudio: () -> Unit,
     lastDownloadedFile: com.angel.savedrop.data.DownloadedFile?,
     viewModel: SaveDropViewModel,
 ) {
     val context = LocalContext.current
+    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
     val onCopyLink = remember(context, video.sourceUrl, viewModel) {
         {
             copyToClipboard(context, video.sourceUrl)
@@ -425,7 +453,7 @@ private fun SearchPanel(
                 trailingIcon = {
                     AnimatedContent(
                         targetState = url.isBlank(),
-                        transitionSpec = { fadeIn(tween(MotionFast)) togetherWith fadeOut(tween(MotionFast)) },
+                        transitionSpec = { fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith fadeOut(tween(MotionFast, easing = MotionEasingStandard)) },
                         label = "urlAction",
                     ) { isBlank ->
                         if (isBlank) {
@@ -480,8 +508,8 @@ private fun SearchPanel(
                 AnimatedContent(
                     targetState = isLoading,
                     transitionSpec = {
-                        (fadeIn(tween(MotionFast)) + scaleIn(initialScale = 0.94f)) togetherWith
-                            (fadeOut(tween(MotionFast)) + scaleOut(targetScale = 0.94f))
+                        (fadeIn(tween(MotionFast, easing = MotionEasingStandard)) + scaleIn(initialScale = 0.97f, animationSpec = tween(MotionFast, easing = MotionEasingEmphasized))) togetherWith
+                            (fadeOut(tween(MotionFast, easing = MotionEasingStandard)) + scaleOut(targetScale = 0.97f, animationSpec = tween(MotionFast, easing = MotionEasingStandard)))
                     },
                     label = "analyzeButton",
                 ) { loading ->
@@ -541,7 +569,7 @@ private fun FeedbackMessage(error: String, notice: String) {
         ) {
             AnimatedContent(
                 targetState = isError,
-                transitionSpec = { fadeIn(tween(MotionFast)) togetherWith fadeOut(tween(MotionFast)) },
+                transitionSpec = { fadeIn(tween(MotionFast, easing = MotionEasingStandard)) togetherWith fadeOut(tween(MotionFast, easing = MotionEasingStandard)) },
                 label = "feedbackIcon",
             ) { errorState ->
                 Icon(

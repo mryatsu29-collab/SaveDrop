@@ -4,10 +4,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-
-val xiaomiSuperIslandAppId = providers.gradleProperty("XIAOMI_SUPER_ISLAND_APP_ID")
-    .orNull
-    ?: "REPLACE_WITH_XIAOMI_APP_ID"
 android {
     namespace = "com.angel.savedrop"
     compileSdk = 36
@@ -16,10 +12,8 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 22
-        versionName = "2.5.0"
-
-        manifestPlaceholders["xiaomiSuperIslandAppId"] = xiaomiSuperIslandAppId
+        versionCode = 23
+        versionName = "2.6.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -27,11 +21,7 @@ android {
     }
 
     buildTypes {
-        debug {
-            manifestPlaceholders["xiaomiBuildTypeDebug"] = "true"
-        }
         release {
-            manifestPlaceholders["xiaomiBuildTypeDebug"] = "false"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

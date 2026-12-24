@@ -102,6 +102,7 @@ import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.compactNumber
 import com.angel.savedrop.ui.theme.MotionFast
 import com.angel.savedrop.ui.theme.MotionMedium
+import com.angel.savedrop.ui.theme.MotionEasingStandard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -247,7 +248,7 @@ private fun ActiveVideoPlayer(
 
     val player = remember(video.id, video.videoUrl) {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5")
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6")
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(45_000)
             .setAllowCrossProtocolRedirects(false)
@@ -493,8 +494,8 @@ private fun PlayerCanvas(
 
         AnimatedVisibility(
             visible = controlsAreVisible,
-            enter = fadeIn(tween(MotionFast)),
-            exit = fadeOut(tween(MotionMedium)),
+            enter = fadeIn(tween(MotionFast, easing = MotionEasingStandard)),
+            exit = fadeOut(tween(MotionMedium, easing = MotionEasingStandard)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
@@ -816,14 +817,14 @@ private fun PlayerStat(icon: androidx.compose.ui.graphics.vector.ImageVector, va
 }
 
 
-private const val PLAYER_MIN_BUFFER_MS = 4_000
-private const val PLAYER_MAX_BUFFER_MS = 30_000
-private const val PLAYER_START_BUFFER_MS = 900
-private const val PLAYER_REBUFFER_MS = 1_500
+private const val PLAYER_MIN_BUFFER_MS = 3_000
+private const val PLAYER_MAX_BUFFER_MS = 20_000
+private const val PLAYER_START_BUFFER_MS = 700
+private const val PLAYER_REBUFFER_MS = 1_200
 private const val CONTROLS_HIDE_DELAY_MS = 2_800L
-private const val PLAYER_PROGRESS_INTERVAL_MS = 500L
-private const val PLAYER_IDLE_PROGRESS_INTERVAL_MS = 1_000L
-private const val PLAYER_PROGRESS_ANIMATION_MS = 460
+private const val PLAYER_PROGRESS_INTERVAL_MS = 600L
+private const val PLAYER_IDLE_PROGRESS_INTERVAL_MS = 1_500L
+private const val PLAYER_PROGRESS_ANIMATION_MS = 560
 private const val SEEK_INCREMENT_MS = 10_000L
 
 private fun formatPlayerTime(milliseconds: Long): String {

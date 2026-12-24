@@ -12,7 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         splashScreen.setOnExitAnimationListener { provider ->
             val splashView = provider.view
             val iconView = provider.iconView
-            val riseDistance = 10f * resources.displayMetrics.density
+            val riseDistance = 8f * resources.displayMetrics.density
             val easing = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
             var removed = false
@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
             val animation = AnimatorSet().apply {
                 playTogether(
                     ObjectAnimator.ofFloat(splashView, View.ALPHA, 1f, 0f),
-                    ObjectAnimator.ofFloat(iconView, View.SCALE_X, 1f, 1.07f),
-                    ObjectAnimator.ofFloat(iconView, View.SCALE_Y, 1f, 1.07f),
+                    ObjectAnimator.ofFloat(iconView, View.SCALE_X, 1f, 1.04f),
+                    ObjectAnimator.ofFloat(iconView, View.SCALE_Y, 1f, 1.04f),
                     ObjectAnimator.ofFloat(iconView, View.TRANSLATION_Y, 0f, -riseDistance),
                 )
                 duration = SPLASH_EXIT_DURATION_MS
@@ -78,13 +78,14 @@ class MainActivity : ComponentActivity() {
                 val surfaceColor = MaterialTheme.colorScheme.surface.toArgb()
                 val backgroundColor = MaterialTheme.colorScheme.background.toArgb()
 
-                SideEffect {
+                DisposableEffect(surfaceColor, backgroundColor, isDark) {
                     window.statusBarColor = surfaceColor
                     window.navigationBarColor = backgroundColor
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = !isDark
                         isAppearanceLightNavigationBars = !isDark
                     }
+                    onDispose { }
                 }
 
                 SaveDropApp(
@@ -123,6 +124,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val SPLASH_EXIT_DURATION_MS = 300L
+        const val SPLASH_EXIT_DURATION_MS = 280L
     }
 }

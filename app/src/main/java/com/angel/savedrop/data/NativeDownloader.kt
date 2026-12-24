@@ -42,7 +42,7 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty(
             "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6",
         )
         connection.setRequestProperty("Accept", "*/*")
         connection.setRequestProperty("Accept-Encoding", "identity")
@@ -164,9 +164,9 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
     }
 
     private companion object {
-        const val BUFFER_SIZE = 64 * 1024
+        const val BUFFER_SIZE = 128 * 1024
         const val PROGRESS_STEP = 2
-        const val PROGRESS_INTERVAL_MS = 150L
+        const val PROGRESS_INTERVAL_MS = 300L
         const val MAX_DOWNLOAD_BYTES = 1_073_741_824L
     }
 }

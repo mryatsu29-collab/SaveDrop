@@ -1,8 +1,8 @@
-# SaveDrop 2.5.0 · Notificaciones en HyperOS
+# SaveDrop 2.6.0 · Ajustes de notificaciones
 
 [Versión principal](https://github.com/mryatsu29-collab/SaveDrop) · [Historial de cambios](https://github.com/mryatsu29-collab/SaveDrop/blob/main/CHANGELOG.md) · [Todas las versiones](https://github.com/mryatsu29-collab/SaveDrop/releases)
 
-Prueba de notificaciones para HyperOS.
+Retirada de la integración experimental de notificaciones.
 
 Esta copia de desarrollo para Android se recuperó de un respaldo del proyecto. La fecha de publicación en GitHub corresponde a su incorporación al archivo histórico. Las integraciones con servicios externos pueden haber cambiado desde entonces.
 
@@ -12,7 +12,7 @@ Descarga el código de esta etiqueta, abre la carpeta que contiene `settings.gra
 
 | Android | Valor |
 | --- | --- |
-| `versionName` | `2.5.0` |
-| `versionCode` | `22` |
+| `versionName` | `2.6.0` |
+| `versionCode` | `23` |
 
 El código propio de SaveDrop se distribuye bajo [GPLv3](LICENSE).

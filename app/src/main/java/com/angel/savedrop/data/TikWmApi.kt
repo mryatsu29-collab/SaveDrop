@@ -32,7 +32,7 @@ class TikWmApi : VideoMetadataSource {
             connection.setRequestProperty("Cache-Control", "no-cache")
             connection.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5",
+                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6",
             )
 
             val status = connection.responseCode

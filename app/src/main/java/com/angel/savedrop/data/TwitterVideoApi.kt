@@ -304,7 +304,7 @@ class TwitterVideoApi : VideoMetadataSource {
         const val VIDEO_HOST = "video.twimg.com"
         const val MAX_QUOTE_DEPTH = 2
         const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6"
 
         val SUPPORTED_HOSTS = setOf(
             "x.com",

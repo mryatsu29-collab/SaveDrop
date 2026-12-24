@@ -1,5 +1,6 @@
 package com.angel.savedrop.data
 
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -32,7 +33,7 @@ class SocialVideoApi(
         return source.normalizeUrl(candidate)
     }
 
-    suspend fun fetchVideo(sourceUrl: String): VideoData {
+    suspend fun fetchVideo(sourceUrl: String, forceRefresh: Boolean = false): VideoData {
         val initialUri = parseHttpsUri(sourceUrl)
         val resolvedUrl = if (initialUri.host.equals(TCO_HOST, ignoreCase = true)) {
             resolveShortUrl(sourceUrl)
@@ -44,7 +45,9 @@ class SocialVideoApi(
         val source = sources.firstOrNull { it.supports(resolvedUri) }
             ?: throw IllegalArgumentException("El enlace corto no dirige a TikTok, X o Twitter.")
         val normalized = source.normalizeUrl(resolvedUrl)
-        return source.fetchVideo(normalized)
+
+        if (!forceRefresh) MetadataCache.get(normalized)?.let { return it }
+        return source.fetchVideo(normalized).also { video -> MetadataCache.put(normalized, video) }
     }
 
     private fun extractCandidate(rawValue: String): String {
@@ -104,10 +107,42 @@ class SocialVideoApi(
         throw IllegalStateException("El enlace corto realizó demasiadas redirecciones.")
     }
 
+    private object MetadataCache {
+        private data class Entry(val video: VideoData, val storedAt: Long)
+
+        private val entries = LinkedHashMap<String, Entry>(MAX_METADATA_CACHE_ITEMS, 0.75f, true)
+
+        @Synchronized
+        fun get(url: String): VideoData? {
+            val entry = entries[url] ?: return null
+            if (SystemClock.elapsedRealtime() - entry.storedAt > METADATA_CACHE_TTL_MS) {
+                entries.remove(url)
+                return null
+            }
+            return entry.video
+        }
+
+        @Synchronized
+        fun put(url: String, video: VideoData) {
+            entries[url] = Entry(video, SystemClock.elapsedRealtime())
+            while (entries.size > MAX_METADATA_CACHE_ITEMS) {
+                val oldest = entries.entries.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
     private companion object {
         const val TCO_HOST = "t.co"
         const val MAX_REDIRECTS = 6
-        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.5"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.6"
+        const val METADATA_CACHE_TTL_MS = 60_000L
+        const val MAX_METADATA_CACHE_ITEMS = 8
         val URL_PATTERN = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
     }
 }
