@@ -68,7 +68,8 @@ import androidx.compose.ui.unit.dp
 import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
-import com.angel.savedrop.ui.glass.LiquidGlassSurface
+import com.angel.savedrop.ui.glass.LiveBackdropController
+import com.angel.savedrop.ui.glass.LiveBackdropGlassSurface
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -178,6 +179,7 @@ internal fun AppleInspiredBackdrop() {
 
 @Composable
 internal fun GlassTopBar(
+    backdropController: LiveBackdropController,
     isDark: Boolean,
     onThemeClick: () -> Unit,
     onShareClick: () -> Unit,
@@ -194,16 +196,17 @@ internal fun GlassTopBar(
         label = "topBarSecondary",
     )
 
-    LiquidGlassSurface(
+    LiveBackdropGlassSurface(
+        controller = backdropController,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .widthIn(max = 760.dp)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(25.dp),
+        cornerRadius = 25.dp,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-        tint = if (isDark) Color(0xFFDCEBFF).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.075f),
-        strength = 1.18f,
-        elevation = 7f,
+        tint = if (isDark) Color(0xFFCFE6FF).copy(alpha = 0.050f) else Color.White.copy(alpha = 0.032f),
+        strength = 1.48f,
+        elevation = 7.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -266,6 +269,7 @@ internal fun GlassTopBar(
 
 @Composable
 internal fun GlassBottomDock(
+    backdropController: LiveBackdropController,
     state: AppUiState,
     onPaste: () -> Unit,
     onAnalyze: () -> Unit,
@@ -282,16 +286,17 @@ internal fun GlassBottomDock(
         label = "dockContent",
     )
 
-    LiquidGlassSurface(
+    LiveBackdropGlassSurface(
+        controller = backdropController,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .widthIn(max = 620.dp)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(29.dp),
+        cornerRadius = 29.dp,
         contentPadding = PaddingValues(6.dp),
-        tint = if (isDark) Color(0xFFD9E9FF).copy(alpha = 0.13f) else Color.White.copy(alpha = 0.08f),
-        strength = 1.24f,
-        elevation = 8f,
+        tint = if (isDark) Color(0xFFCFE5FF).copy(alpha = 0.052f) else Color.White.copy(alpha = 0.034f),
+        strength = 1.55f,
+        elevation = 8.dp,
     ) {
         AnimatedContent(
             targetState = mode,

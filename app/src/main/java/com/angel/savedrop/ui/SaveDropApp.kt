@@ -101,7 +101,7 @@ import com.angel.savedrop.data.RecentVideo
 import com.angel.savedrop.data.ThemeMode
 import com.angel.savedrop.data.VideoData
 import com.angel.savedrop.ui.components.RemoteImage
-import com.angel.savedrop.ui.glass.GlassHost
+import com.angel.savedrop.ui.glass.LiveBackdropController
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -109,18 +109,12 @@ private val ContentShape = RoundedCornerShape(28.dp)
 private val ControlShape = RoundedCornerShape(18.dp)
 
 @Composable
-fun SaveDropScreen(
+fun SaveDropContentScreen(
     state: AppUiState,
     viewModel: SaveDropViewModel,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    val systemDark = isSystemInDarkTheme()
-    val isDark = when (state.themeMode) {
-        ThemeMode.SYSTEM -> systemDark
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-    }
 
     val pasteFromClipboard: () -> Unit = {
         val clipboardText = readClipboard(context)
@@ -138,9 +132,7 @@ fun SaveDropScreen(
     CompositionLocalProvider(
         LocalContentColor provides MaterialTheme.colorScheme.onBackground,
     ) {
-        GlassHost(
-            modifier = Modifier.fillMaxSize(),
-        content = {
+        Box(Modifier.fillMaxSize()) {
             AppleInspiredBackdrop()
 
             LazyColumn(
@@ -153,8 +145,8 @@ fun SaveDropScreen(
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
-                    top = 118.dp,
-                    bottom = 126.dp,
+                    top = 92.dp,
+                    bottom = 112.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
@@ -207,39 +199,67 @@ fun SaveDropScreen(
                 item { PrivacyNote() }
                 item { Footer() }
             }
-        },
-        overlay = {
-            GlassTopBar(
-                isDark = isDark,
-                onThemeClick = {
-                    viewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
-                },
-                onShareClick = {
-                    shareText(
-                        context = context,
-                        subject = "SaveDrop",
-                        text = "SaveDrop — guarda videos y audio en tu teléfono.",
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding(),
-            )
-
-            GlassBottomDock(
-                state = state,
-                onPaste = pasteFromClipboard,
-                onAnalyze = viewModel::analyzeVideo,
-                onNewSearch = viewModel::clearUrl,
-                onDownloadVideo = { viewModel.download(MediaType.VIDEO) },
-                onDownloadAudio = { viewModel.download(MediaType.AUDIO) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
-            )
-        },
-        )
+        }
     }
+}
+
+@Composable
+fun SaveDropTopOverlayScreen(
+    state: AppUiState,
+    viewModel: SaveDropViewModel,
+    backdropController: LiveBackdropController,
+) {
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (state.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+
+    GlassTopBar(
+        backdropController = backdropController,
+        isDark = isDark,
+        onThemeClick = {
+            viewModel.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
+        },
+        onShareClick = {
+            shareText(
+                context = context,
+                subject = "SaveDrop",
+                text = "SaveDrop — guarda videos y audio en tu teléfono.",
+            )
+        },
+        modifier = Modifier.statusBarsPadding(),
+    )
+}
+
+@Composable
+fun SaveDropBottomOverlayScreen(
+    state: AppUiState,
+    viewModel: SaveDropViewModel,
+    backdropController: LiveBackdropController,
+) {
+    val context = LocalContext.current
+    val pasteFromClipboard: () -> Unit = {
+        val clipboardText = readClipboard(context)
+        if (clipboardText.isNullOrBlank()) {
+            viewModel.showError("El portapapeles está vacío o Android no permitió leerlo.")
+        } else {
+            viewModel.pasteUrl(clipboardText)
+        }
+    }
+
+    GlassBottomDock(
+        backdropController = backdropController,
+        state = state,
+        onPaste = pasteFromClipboard,
+        onAnalyze = viewModel::analyzeVideo,
+        onNewSearch = viewModel::clearUrl,
+        onDownloadVideo = { viewModel.download(MediaType.VIDEO) },
+        onDownloadAudio = { viewModel.download(MediaType.AUDIO) },
+        modifier = Modifier.navigationBarsPadding(),
+    )
 }
 
 @Composable

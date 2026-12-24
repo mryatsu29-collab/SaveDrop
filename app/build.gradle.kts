@@ -12,8 +12,8 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4.0-clear-glass-refined"
+        versionCode = 9
+        versionName = "1.6.2-live-backdrop-bars-fix"
 
         vectorDrawables {
             useSupportLibrary = true
