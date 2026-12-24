@@ -12,8 +12,8 @@ android {
         applicationId = "com.angel.savedrop"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "2.1.0"
+        versionCode = 17
+        versionName = "2.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -65,6 +65,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+
+    // Descargas persistentes y observables en segundo plano.
+    implementation("androidx.work:work-runtime-ktx:2.11.2")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

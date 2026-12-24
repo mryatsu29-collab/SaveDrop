@@ -171,7 +171,7 @@ private fun ResultDetails(
 
         DownloadAction(
             title = "Guardar video",
-            subtitle = "Mejor calidad disponible",
+            subtitle = "Mejor calidad · continúa en segundo plano",
             icon = Icons.Rounded.Download,
             isLoading = downloading == MediaType.VIDEO,
             progress = downloadProgress,
@@ -183,7 +183,7 @@ private fun ResultDetails(
         if (video.audioUrl.isNotBlank()) {
             DownloadAction(
                 title = "Guardar audio",
-                subtitle = "Solo la pista de audio",
+                subtitle = "Solo audio · continúa en segundo plano",
                 icon = Icons.Rounded.MusicNote,
                 isLoading = downloading == MediaType.AUDIO,
                 progress = downloadProgress,

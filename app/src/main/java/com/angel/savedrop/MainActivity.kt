@@ -4,9 +4,10 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.content.Intent
 import android.os.Bundle
-import android.view.animation.PathInterpolator
 import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -91,6 +92,39 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+
+        consumeSharedIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeSharedIntent(intent)
+    }
+
+    private fun consumeSharedIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_SEND) return
+        val mimeType = incoming.type
+        if (mimeType != null && !mimeType.startsWith("text/", ignoreCase = true)) return
+
+        val sharedText = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            ?: incoming.clipData
+                ?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.coerceToText(this)
+                ?.toString()
+            ?: incoming.dataString
+
+        if (!sharedText.isNullOrBlank()) {
+            saveDropViewModel.handleSharedText(sharedText)
+        } else {
+            saveDropViewModel.showError("La aplicación no compartió un enlace de texto válido.")
+        }
+
+        // Evita procesar el mismo enlace otra vez al recrear la Activity.
+        incoming.action = Intent.ACTION_MAIN
+        incoming.removeExtra(Intent.EXTRA_TEXT)
+        setIntent(incoming)
     }
 
     private companion object {

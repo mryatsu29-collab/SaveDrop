@@ -105,7 +105,7 @@ class SocialVideoApi(
     private companion object {
         const val TCO_HOST = "t.co"
         const val MAX_REDIRECTS = 6
-        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.1"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.2"
         val URL_PATTERN = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
     }
 }

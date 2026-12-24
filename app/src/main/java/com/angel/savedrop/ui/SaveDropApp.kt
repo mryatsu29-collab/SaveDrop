@@ -1,5 +1,10 @@
 package com.angel.savedrop.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -44,7 +49,6 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.angel.savedrop.R
 import com.angel.savedrop.data.AppUiState
 import com.angel.savedrop.data.MediaType
@@ -107,11 +112,34 @@ fun SaveDropApp(
     val listState = rememberLazyListState()
     val isDark = isSaveDropDarkTheme(state.themeMode)
 
+    var pendingDownloadPermission by remember { mutableStateOf<MediaType?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        pendingDownloadPermission?.let(viewModel::download)
+        pendingDownloadPermission = null
+    }
+
+    val requestBackgroundDownload: (MediaType) -> Unit = { mediaType ->
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+
+        if (needsPermission) {
+            pendingDownloadPermission = mediaType
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.download(mediaType)
+        }
+    }
+
     val onUrlChange = remember(viewModel) { { value: String -> viewModel.updateUrl(value) } }
     val onClear = remember(viewModel) { { viewModel.clearUrl() } }
     val onAnalyze = remember(viewModel) { { viewModel.analyzeVideo() } }
-    val onDownloadVideo = remember(viewModel) { { viewModel.download(MediaType.VIDEO) } }
-    val onDownloadAudio = remember(viewModel) { { viewModel.download(MediaType.AUDIO) } }
+    val onDownloadVideo = { requestBackgroundDownload(MediaType.VIDEO) }
+    val onDownloadAudio = { requestBackgroundDownload(MediaType.AUDIO) }
     val onSelectRecent = remember(viewModel) { { item: RecentVideo -> viewModel.selectRecent(item) } }
     val onClearHistory = remember(viewModel) { { viewModel.clearHistory() } }
     val onToggleTheme = remember(viewModel, isDark) {
@@ -349,7 +377,7 @@ private fun Hero() {
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "Pega un enlace de TikTok o X/Twitter, revisa la vista previa y guarda el video sin salir de la app.",
+            text = "Compártelo desde TikTok o X, o pega el enlace. SaveDrop lo analiza y lo guarda incluso si cierras la app.",
             modifier = Modifier.widthIn(max = 620.dp),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -375,7 +403,7 @@ private fun SearchPanel(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Nuevo enlace", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "Acepta enlaces de TikTok, x.com, twitter.com y enlaces cortos t.co.",
+                    "Comparte el video directamente a SaveDrop o pega un enlace de TikTok, X/Twitter o t.co.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -477,8 +505,8 @@ private fun SearchPanel(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                InfoCapsule(Icons.Rounded.Shield, "Sin iniciar sesión", Modifier.weight(1f))
-                InfoCapsule(Icons.Rounded.Visibility, "Vista previa", Modifier.weight(1f))
+                InfoCapsule(Icons.Rounded.Share, "Compartir directo", Modifier.weight(1f))
+                InfoCapsule(Icons.Rounded.Shield, "Segundo plano", Modifier.weight(1f))
             }
         }
     }

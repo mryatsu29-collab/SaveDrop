@@ -20,7 +20,7 @@ interface MediaDownloader {
         remoteUrl: String,
         baseName: String,
         mediaType: MediaType,
-        onProgress: (Int?) -> Unit,
+        onProgress: suspend (Int?) -> Unit,
     ): DownloadedFile
 }
 
@@ -29,7 +29,7 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
         remoteUrl: String,
         baseName: String,
         mediaType: MediaType,
-        onProgress: (Int?) -> Unit,
+        onProgress: suspend (Int?) -> Unit,
     ): DownloadedFile = withContext(Dispatchers.IO) {
         val uri = runCatching { URI(remoteUrl) }.getOrNull()
         if (uri?.scheme?.equals("https", ignoreCase = true) != true || uri.host.isNullOrBlank()) {
@@ -42,7 +42,7 @@ class NativeDownloader(private val context: Context) : MediaDownloader {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty(
             "User-Agent",
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.1",
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SaveDrop/2.2",
         )
         connection.setRequestProperty("Accept", "*/*")
         connection.setRequestProperty("Accept-Encoding", "identity")

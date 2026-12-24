@@ -29,6 +29,20 @@ class SocialVideoApiTest {
     }
 
     @Test
+    fun extractsSupportedLinkFromSharedText() {
+        assertEquals(
+            "https://x.com/usuario/status/1234567890123456789",
+            api.normalizeUrl(
+                "Mira esta publicación en X https://x.com/usuario/status/1234567890123456789?s=20",
+            ),
+        )
+        assertEquals(
+            "https://vm.tiktok.com/ZM123/",
+            api.normalizeUrl("Mira este video de TikTok https://vm.tiktok.com/ZM123/"),
+        )
+    }
+
+    @Test
     fun keepsSupportedTikTokLinks() {
         assertEquals(
             "https://www.tiktok.com/@usuario/video/1234567890",
